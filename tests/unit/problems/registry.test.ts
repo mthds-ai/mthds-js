@@ -69,6 +69,9 @@ function checkoutHolds(commit: string): boolean {
   return probe.status === 0;
 }
 
+// CI has no checkout beside this repository, so it skips this check; `make local-test` runs it.
+const CHECKOUT_HOLDS_COMMIT = checkoutHolds(source.mthds_commit);
+
 describe("the vendored core error registry", () => {
   it("is the snapshot its source record names, byte for byte", () => {
     const digest = createHash("sha256").update(snapshotText).digest("hex");
@@ -93,8 +96,10 @@ describe("the vendored core error registry", () => {
     expect(check.status).toBe(0);
   });
 
-  it.runIf(checkoutHolds(source.mthds_commit))(
-    "is the registry of the recorded mthds commit, in the checkout beside this repository",
+  it.runIf(CHECKOUT_HOLDS_COMMIT)(
+    `is the registry of the recorded mthds commit, in the checkout beside this repository${
+      CHECKOUT_HOLDS_COMMIT ? "" : ` (skipped: no ../mthds checkout holding ${source.mthds_commit})`
+    }`,
     () => {
       const atCommit = execFileSync(
         "git",

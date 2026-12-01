@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install check c test t clean build rebuild run dev pack all depcruise vendor-tree-corpus case-folding vendor-error-registry error-registry
+.PHONY: help install check c test t local-test clean build rebuild run dev pack all depcruise vendor-tree-corpus case-folding vendor-error-registry error-registry
 
 # Colors
 BLUE := \033[0;34m
@@ -26,6 +26,7 @@ make install    - Install dependencies
 make all        - Clean, check, and test
 make check      - Run quality checks, excluding tests
 make test       - Run the test suite
+make local-test - Run only the tests CI skips (the ../mthds registry check, case-insensitive lister cases)
 make dev        - Watch mode: auto rebuild on changes
 
 make build      - Build the project
@@ -65,6 +66,21 @@ test:
 	$(call PRINT_TITLE,"Running Tests")
 	@npx vitest run
 	@echo "$(GREEN)✓ All tests passed$(NC)"
+
+# The tests CI never runs, since it runs on Linux with no sibling checkout: the check of the
+# vendored error registry against the mthds checkout beside this repository, and the lister's
+# cases that need a case-insensitive file system. Each is skipped with its reason in its title
+# on a host that lacks what it needs. Keep LOCAL_TEST_FILES and LOCAL_TEST_NAMES to that set.
+# The verbose report also lists as skipped every test the name filter leaves out; LOCAL_TEST_SHOWN
+# drops those lines and keeps a skip that gives its reason.
+LOCAL_TEST_FILES := tests/unit/problems/registry.test.ts tests/unit/method-tree/lister.test.ts
+LOCAL_TEST_NAMES := in the checkout beside this repository|a lone file named in another case
+LOCAL_TEST_SHOWN := !/↓ / || /\(skipped: /
+
+local-test:
+	$(call PRINT_TITLE,"Running the tests CI skips")
+	@bash -o pipefail -c 'npx vitest run --reporter=verbose $(LOCAL_TEST_FILES) -t "$(LOCAL_TEST_NAMES)" | awk '\''$(LOCAL_TEST_SHOWN)'\'''
+	@echo "$(GREEN)✓ Local-only tests passed$(NC)"
 
 depcruise:
 	$(call PRINT_TITLE,"Checking Architectural Boundaries")

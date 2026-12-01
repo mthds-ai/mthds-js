@@ -221,7 +221,7 @@ To move to another registry:
 
 1. Vendor it, which regenerates the module: `make vendor-error-registry REF=<tag or commit>` reads it from the mthds checkout beside this repository (`MTHDS=<checkout>` names another), and `make vendor-error-registry RELEASE=<version>` downloads the asset of a standard's release.
 2. Move `MTHDS_ERROR_REGISTRY_TARGET_VERSION` in `src/problems/registry-target.ts` to its version.
-3. Run `npx vitest run tests/unit/problems/` from a checkout that has `../mthds` beside it. `tests/unit/problems/registry.test.ts` checks the snapshot against its source record, the version against the target, the module against the generator (`node scripts/gen-error-registry.mjs --check`), every entry against the protocol's closed lists, and, when `../mthds` holds the recorded commit, the snapshot against the registry at that commit. CI has no `../mthds` checkout and skips that last check, so this local run is the only one that makes it.
+3. Run `npx vitest run tests/unit/problems/` and `make local-test` from a checkout that has `../mthds` beside it. `tests/unit/problems/registry.test.ts` checks the snapshot against its source record, the version against the target, the module against the generator (`node scripts/gen-error-registry.mjs --check`), every entry against the protocol's closed lists, and, when `../mthds` holds the recorded commit, the snapshot against the registry at that commit. CI has no `../mthds` checkout and skips that last check, so `make local-test`, which runs it, is the only run that makes it; without the checkout it skips the check and says why.
 
 `make error-registry` regenerates the module alone, after a change to the generator.
 

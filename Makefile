@@ -1,5 +1,5 @@
 .DEFAULT_GOAL := help
-.PHONY: help install check c test t clean build rebuild run dev pack all depcruise vendor-tree-corpus case-folding vendor-error-registry error-registry
+.PHONY: help install check c test t local-test clean build rebuild run dev pack all depcruise vendor-tree-corpus case-folding vendor-error-registry error-registry
 
 # Colors
 BLUE := \033[0;34m
@@ -26,6 +26,7 @@ make install    - Install dependencies
 make all        - Clean, check, and test
 make check      - Run quality checks, excluding tests
 make test       - Run the test suite
+make local-test - Run only the tests CI never runs (sibling-checkout checks, case-insensitive lister cases)
 make dev        - Watch mode: auto rebuild on changes
 
 make build      - Build the project
@@ -65,6 +66,13 @@ test:
 	$(call PRINT_TITLE,"Running Tests")
 	@npx vitest run
 	@echo "$(GREEN)✓ All tests passed$(NC)"
+
+# The tests CI never runs, since it runs on Linux with no checkout beside this repository;
+# scripts/local-test.mjs lists them and fails when one of them did not run or skipped without a reason.
+local-test:
+	$(call PRINT_TITLE,"Running the tests CI never runs")
+	@node scripts/local-test.mjs
+	@echo "$(GREEN)✓ Local-only tests passed$(NC)"
 
 depcruise:
 	$(call PRINT_TITLE,"Checking Architectural Boundaries")

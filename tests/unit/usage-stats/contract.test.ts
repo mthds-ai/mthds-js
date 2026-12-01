@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   BATCH_PATH,
@@ -33,25 +33,30 @@ import { SCHEMA, SCHEMA_PATH, noticeFor } from "./schema.js";
 // src/usage-stats/contract.ts is this package's copy of the shared schema: every value it holds is
 // checked here against the vendored file, so the two cannot drift without a failing test.
 
+// tests/fixtures/ sits two levels below the repository, whose siblings hold `conformance`.
+const CONFORMANCE_SPECS = join(dirname(SCHEMA_PATH), "..", "..", "..", "conformance", "specs");
+// CI has no conformance checkout beside this repository, so it skips this check, which
+// conformance's own drift check covers from its side; `make local-test` runs it.
+const HAS_CONFORMANCE = existsSync(join(CONFORMANCE_SPECS, "usage-statistics.json"));
+
 describe("the vendored schema", () => {
-  it("is the conformance repository's file for its schema version, byte for byte, when that repository is checked out beside this one", () => {
-    // tests/fixtures/ sits two levels below the repository, whose siblings hold `conformance`.
-    const specs = join(dirname(SCHEMA_PATH), "..", "..", "..", "conformance", "specs");
-    let currentText: string;
-    try {
-      currentText = readFileSync(join(specs, "usage-statistics.json"), "utf-8");
-    } catch {
-      return; // Not checked out here, as in CI: conformance's own drift check compares the copies.
-    }
-    // Conformance keeps each earlier version it still admits frozen as `usage-statistics.v<N>.json`,
-    // so a copy at an earlier version than the current one is held to that file.
-    const current = JSON.parse(currentText) as { schema_version: number };
-    const canonicalText =
-      current.schema_version === SCHEMA.schema_version
-        ? currentText
-        : readFileSync(join(specs, `usage-statistics.v${SCHEMA.schema_version}.json`), "utf-8");
-    expect(readFileSync(SCHEMA_PATH, "utf-8")).toBe(canonicalText);
-  });
+  it.runIf(HAS_CONFORMANCE)(
+    `is the conformance repository's file for its schema version, byte for byte, when that repository is checked out beside this one${
+      HAS_CONFORMANCE ? "" : " (skipped: no ../conformance checkout)"
+    }`,
+    () => {
+      const specs = CONFORMANCE_SPECS;
+      const currentText = readFileSync(join(specs, "usage-statistics.json"), "utf-8");
+      // Conformance keeps each earlier version it still admits frozen as `usage-statistics.v<N>.json`,
+      // so a copy at an earlier version than the current one is held to that file.
+      const current = JSON.parse(currentText) as { schema_version: number };
+      const canonicalText =
+        current.schema_version === SCHEMA.schema_version
+          ? currentText
+          : readFileSync(join(specs, `usage-statistics.v${SCHEMA.schema_version}.json`), "utf-8");
+      expect(readFileSync(SCHEMA_PATH, "utf-8")).toBe(canonicalText);
+    },
+  );
 });
 
 describe("contract constants", () => {

@@ -8,13 +8,14 @@ TypeScript implementation of the mthds.ai open standard CLI.
 make install    # Install dependencies
 make check      # Lint, format check, typecheck, build and boundaries; no tests (alias: make c)
 make test       # Run the whole test suite (alias: make t)
+make local-test # Run only the tests CI never runs (see Testing)
 make build      # TypeScript compilation only
 make clean      # Remove dist/ and tsbuildinfo
 ```
 
-Always run `make check` before committing and before every push.
+Always run `make check` before committing, and `make check` and `make local-test` before every push.
 
-**In this public repository an agent does not run the whole test suite locally** (`make test`, `make all`, `npx vitest run` with no file). It runs `make check`, a focused run of the tests it is iterating on while it writes or debugs a change (`npx vitest run tests/unit/config/config.test.ts`, or `-t "<name>"` for one test), pushes, and opens the pull request as a draft. GitHub runs `quality-checks.yml` (`make all`) on every push to a pull request, drafts included, and that run's green result is the validation for the landing. The same holds for a release: the release pull request's green CI is the test gate before its merge. A person contributing by hand may still run `make test`.
+**In this public repository an agent does not run the whole test suite locally** (`make test`, `make all`, `npx vitest run` with no file). While it writes or debugs a change it runs a focused run of the tests it is iterating on (`npx vitest run tests/unit/config/config.test.ts`, or `-t "<name>"` for one test); then it runs `make check` and `make local-test`, pushes, and opens the pull request as a draft. GitHub runs `quality-checks.yml` (`make all`) on every push to a pull request, drafts included, and that run's green result is the validation for the landing. The same holds for a release: the release pull request's green CI is the test gate before its merge. A person contributing by hand may still run `make test`.
 
 ## Architecture
 
@@ -90,7 +91,7 @@ tests/
 └── e2e/                            # Full CLI invocation tests
 ```
 
-Some tests never run on CI, which runs on Linux with no sibling checkouts: the check of the vendored error registry against the `../mthds` checkout (`tests/unit/problems/registry.test.ts`) and the lister's cases that need a case-insensitive filesystem (`tests/unit/method-tree/lister.test.ts`), which only a macOS or Windows host exercises. Whoever changes the code they cover runs them as a focused local run.
+Some tests never run on CI, which runs on Linux with no checkout beside this repository: the checks of vendored files against the `../mthds` and `../conformance` checkouts (`tests/unit/problems/registry.test.ts`, `tests/unit/usage-stats/contract.test.ts`, `tests/unit/method-tree/corpus-vendoring.test.ts`) and the lister's cases that need a case-insensitive filesystem, which a macOS host has (`tests/unit/method-tree/lister.test.ts`). `make local-test` runs exactly those tests and nothing else, and an agent runs it beside `make check` before every push. On a host without what one of them needs, such as no sibling checkout holding the recorded commit or a case-sensitive filesystem, that test is skipped and its title gives the reason. The target fails when a listed test matched nothing, such as after a rename, or was skipped without a reason. A new test that CI cannot run skips with its reason in its title and goes into `LOCAL_TESTS` in `scripts/local-test.mjs`.
 
 The CLIs send usage statistics and method events, so tests never touch the real home or network: `vitest.config.ts` gives every test, and every CLI a test spawns, a scratch `HOME`, `DO_NOT_TRACK=1` and a loopback statistics endpoint, `tests/support/isolation-guard.ts` fails a test that connects to a non-loopback host, and the run fails if the real `~/.mthds/usage-stats/` changed. A test that builds a CLI's environment from scratch keeps a scratch `HOME` and a loopback `PIPELEX_USAGE_STATS_ENDPOINT`, which the method events of an install or a publish follow as the usage statistics do, plus a loopback `MTHDS_HUB_URL` when it publishes. Run a built CLI by hand as `env HOME=$(mktemp -d) DO_NOT_TRACK=1 node dist/cli.js …` (a shell's unexported `DO_NOT_TRACK` does not reach it).
 

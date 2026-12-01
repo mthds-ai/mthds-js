@@ -64,9 +64,9 @@ The constraint format in both files is a npm-semver range: `">=X.Y.Z"` (note the
 
 Each constant lives in its own block at the top of `binaries.ts`; use the constant name and the surrounding `as const;` line to make the Edit unambiguous.
 
-### 4. Verify with `make check`
+### 4. Verify with `make check` and the tests that read the constants
 
-Run `make check` from the `mthds-js` repo root. This builds the project and runs the test suite; tests assert against the imported constants, so a successful run confirms the bumps are coherent.
+Run `make check` from the `mthds-js` repo root: it lints, typechecks and builds, but does not run the tests. Then run the test files that import the modules holding those constants, as a focused run (`npx vitest run $(grep -rlE 'src/agent/(binaries|plugin-version|codex-version)' tests)`), which confirms the bumps are coherent. Select by module, not by constant name: `PIPELEX_PKG` and `PIPELEX_TOOLS_PKG` are private to `binaries.ts`, and the tests reach them through `BINARY_RECOVERY`. The whole suite is not run locally in this public repository; the pull request's `quality-checks.yml` runs it.
 
 If checks fail, report the errors. The most likely cause is a hardcoded "above the constraint" version in a test that is now *below* the new constraint — fix by raising that hardcoded test version, not by reverting the bump.
 

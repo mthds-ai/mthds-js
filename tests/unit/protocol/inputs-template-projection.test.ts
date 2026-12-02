@@ -88,6 +88,17 @@ function readCorpusJson<T>(name: string): T {
 const MANIFEST = readCorpusJson<CorpusManifest>("inputs_template/manifest.json");
 const INPUT_FORM = readCorpusJson<InputForm>("input_form.json");
 
+/**
+ * The kinds the standard defines that the shared corpus captures no example of yet.
+ *
+ * The corpus is regenerated from the reference engine, never edited here, so a kind the
+ * standard adds reaches the vocabulary before the engine emits it and the capture holds it.
+ * `audio` (MTHDS standard 10.0.0) is the one such kind: its projection is held in
+ * `inputs-template-rendering.test.ts` until a capture from a `pipelex` that emits `audio`
+ * nodes covers it, and its entry here is then deleted.
+ */
+const KINDS_AWAITING_CAPTURE: ReadonlySet<string> = new Set(["audio"]);
+
 /** Every node of a descriptor tree, the top-level fields first, then depth-first. */
 function* walkNodes(node: InputFormItem): Generator<InputFormItem> {
   yield node;
@@ -133,7 +144,7 @@ describe("the inputs-template corpus", () => {
     expect([...MANIFEST.formats].sort()).toEqual(["json", "toml"]);
   });
 
-  it("exercises the whole closed kind vocabulary", () => {
+  it("exercises the whole closed kind vocabulary, but for the kinds awaiting a capture", () => {
     const covered = new Set<string>();
     for (const descriptor of Object.values(INPUT_FORM)) {
       for (const field of descriptor.fields) {
@@ -141,8 +152,13 @@ describe("the inputs-template corpus", () => {
       }
     }
     // Equality both ways: a kind the corpus misses is a gap, and a kind it holds
-    // that the vocabulary no longer declares is a stale capture.
-    expect([...covered].sort()).toEqual([...FIELD_KINDS].sort());
+    // that the vocabulary no longer declares is a stale capture. A kind awaiting
+    // its capture is the one declared gap, and it lapses on its own: once a
+    // regenerated corpus covers it, the second assertion fails until the entry
+    // is deleted.
+    const expected = FIELD_KINDS.filter((kind) => !KINDS_AWAITING_CAPTURE.has(kind));
+    expect([...covered].sort()).toEqual([...expected].sort());
+    for (const kind of KINDS_AWAITING_CAPTURE) expect(covered.has(kind)).toBe(false);
   });
 
   it("holds every pipe in both shapes and both formats", () => {

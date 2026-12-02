@@ -333,6 +333,97 @@ const PROTOTYPE_COLLIDING_SLOTS: InputFormTopLevelField[] = [
   },
 ];
 
+/**
+ * The audio slots of MTHDS standard `10.0.0`, which the shared corpus holds no capture of yet: a
+ * `native.Audio` slot, a concept refining it, and a plural one. Each is an `audio` node, a file
+ * carried by its URL exactly as an `image` or a `document` node is.
+ */
+const AUDIO_SLOT: InputFormTopLevelField = {
+  name: "recording",
+  kind: "audio",
+  concept_ref: "native.Audio",
+  description: "An audio recording",
+  required: true,
+  presence: "plain",
+  gating: true,
+};
+
+const REFINED_AUDIO_SLOT: InputFormTopLevelField = {
+  name: "interview",
+  kind: "audio",
+  concept_ref: "probe.Interview",
+  refines: ["native.Audio"],
+  required: true,
+  presence: "plain",
+  gating: true,
+};
+
+const AUDIO_LIST_SLOT: InputFormTopLevelField = {
+  name: "recordings",
+  kind: "list",
+  concept_ref: "native.Audio",
+  required: true,
+  presence: "plain",
+  gating: false,
+  item: { kind: "audio", concept_ref: "native.Audio", required: true },
+};
+
+interface AudioTemplateCase {
+  topic: string;
+  field: InputFormTopLevelField;
+  explicit: boolean;
+  format: InputsTemplateFormat;
+  expected: string;
+}
+
+const AUDIO_TEMPLATES: AudioTemplateCase[] = [
+  {
+    topic: "a compact audio slot is a bare URL, as a shaper takes a file back",
+    field: AUDIO_SLOT,
+    explicit: false,
+    format: "json",
+    expected: '{\n  "recording": "https://mock.invalid/url"\n}',
+  },
+  {
+    topic: "a compact audio slot in TOML carries its concept comment above the bare URL",
+    field: AUDIO_SLOT,
+    explicit: false,
+    format: "toml",
+    expected: '# concept: native.Audio\nrecording = "https://mock.invalid/url"\n',
+  },
+  {
+    topic: "an explicit audio slot keeps the envelope, its content the url of the file",
+    field: AUDIO_SLOT,
+    explicit: true,
+    format: "json",
+    expected:
+      '{\n  "recording": {\n    "concept": "native.Audio",\n    "content": {\n      "url": "https://mock.invalid/url"\n    }\n  }\n}',
+  },
+  {
+    topic: "an explicit audio slot in TOML is the envelope's two tables",
+    field: AUDIO_SLOT,
+    explicit: true,
+    format: "toml",
+    expected:
+      '[recording]\nconcept = "native.Audio"\n\n[recording.content]\nurl = "https://mock.invalid/url"\n',
+  },
+  {
+    topic: "a concept refining Audio renders as Audio does, under its own concept",
+    field: REFINED_AUDIO_SLOT,
+    explicit: true,
+    format: "json",
+    expected:
+      '{\n  "interview": {\n    "concept": "probe.Interview",\n    "content": {\n      "url": "https://mock.invalid/url"\n    }\n  }\n}',
+  },
+  {
+    topic: "a plural audio slot is a list of bare URLs, decided by its element",
+    field: AUDIO_LIST_SLOT,
+    explicit: false,
+    format: "json",
+    expected: '{\n  "recordings": [\n    "https://mock.invalid/url"\n  ]\n}',
+  },
+];
+
 const SHAPES: { explicit: boolean; label: string }[] = [
   { explicit: false, label: "compact" },
   { explicit: true, label: "explicit" },
@@ -457,4 +548,20 @@ describe("a slot whose name collides with Object.prototype", () => {
       );
     });
   }
+});
+
+describe("an audio slot", () => {
+  for (const { topic, field, explicit, format, expected } of AUDIO_TEMPLATES) {
+    it(topic, () => {
+      // The `audio` kind joined the closed vocabulary at MTHDS standard 10.0.0, and the shared corpus
+      // captures no audio input yet, so its rule is held here: a file node carried by its URL, which
+      // never keeps the envelope in the compact shape, exactly as an `image` or a `document` does.
+      expect(keepsEnvelope(field)).toBe(false);
+      expect(renderInputsTemplate({ fields: [field] }, { explicit, format })).toBe(expected);
+    });
+  }
+
+  it("signs a plural audio slot with its element concept", () => {
+    expect(formatSlotSignature(AUDIO_LIST_SLOT)).toBe("native.Audio[]");
+  });
 });

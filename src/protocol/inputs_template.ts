@@ -244,6 +244,7 @@ function multiplicitySuffix(field: InputFormItem): string {
     case "enum":
     case "document":
     case "image":
+    case "audio":
     case "object":
     case "unknown":
       return "";
@@ -318,6 +319,7 @@ export function keepsEnvelope(node: InputFormItem): boolean {
     case "enum":
     case "document":
     case "image":
+    case "audio":
     case "unknown":
       return false;
   }
@@ -338,6 +340,7 @@ export function slotContentKey(node: InputFormItem): string | null {
     case "enum":
       return TEXT_CONTENT_KEY;
     case "image":
+    case "audio":
     case "document":
       return FILE_CONTENT_KEY;
     case "object":
@@ -351,7 +354,7 @@ export function slotContentKey(node: InputFormItem): string | null {
  * The value one descriptor node takes inside a content mapping.
  *
  * A scalar-typed node is its bare placeholder; a concept-typed one (`image`,
- * `document`, `object`) is the content mapping its concept carries, because that
+ * `document`, `audio`, `object`) is the content mapping its concept carries, because that
  * is what sits at the field in the payload.
  *
  * One case reads as a scalar and is not: a nested node that names a native concept
@@ -374,6 +377,7 @@ export function projectValue(node: InputFormItem, name: string): TemplateValue {
       return leafPlaceholder(node, name);
     }
     case "image":
+    case "audio":
     case "document":
       return { [FILE_CONTENT_KEY]: leafPlaceholder(node, FILE_CONTENT_KEY) };
     case "object":
@@ -415,6 +419,7 @@ function leafPlaceholder(node: InputFormItem, name: string): TemplateValue {
       // are strings, whatever words `options` gives them: a template holds values, not labels.
       return node.choices.length > 0 ? node.choices[0]! : `${name}_value`;
     case "image":
+    case "audio":
     case "document":
       return `${MOCK_URL_PREFIX}${FILE_CONTENT_KEY}`;
     case "object":
@@ -454,6 +459,7 @@ function slotContent(node: InputFormItem, name: string): TemplateValue {
     case "boolean":
     case "enum":
     case "image":
+    case "audio":
     case "document":
       return projectValue(node, name);
   }
@@ -507,6 +513,7 @@ function compactSlot(field: InputFormField): TemplateValue {
     case "boolean":
     case "enum":
     case "image":
+    case "audio":
     case "document":
       return compactValue(field, field.name);
   }

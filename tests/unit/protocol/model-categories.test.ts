@@ -6,7 +6,8 @@ import { MthdsApiClient } from "../../../src/runners/api/client.js";
 /**
  * The protocol's model categories, as the MTHDS Protocol states them from 0.7.0 on
  * (`mthds/docs/spec/protocol.md`, "Discovery"): a category is a settings family
- * of the language, `judgment` is the fifth, and a client reading a model list
+ * of the language, `judgment` is the fifth, `transcription` and `speech_gen`
+ * the sixth and seventh (protocol 2.1.0), and a client reading a model list
  * MUST NOT fail it because an entry carries a category it does not recognize; it
  * keeps that entry with its raw value or leaves it out. This SDK keeps it.
  */
@@ -25,14 +26,22 @@ afterEach(() => {
 });
 
 describe("MODEL_CATEGORIES", () => {
-  it("lists the protocol's categories, judgment among them, in the protocol's order", () => {
-    expect(MODEL_CATEGORIES).toEqual(["llm", "extract", "img_gen", "search", "judgment"]);
+  it("lists the protocol's categories, the two audio ones among them, in the protocol's order", () => {
+    expect(MODEL_CATEGORIES).toEqual([
+      "llm",
+      "extract",
+      "img_gen",
+      "search",
+      "judgment",
+      "transcription",
+      "speech_gen",
+    ]);
   });
 
   it("is the tuple ModelCategory is derived from, so the list and the type cannot drift", () => {
     expectTypeOf<ModelCategory>().toEqualTypeOf<(typeof MODEL_CATEGORIES)[number]>();
     expectTypeOf<ModelCategory>().toEqualTypeOf<
-      "llm" | "extract" | "img_gen" | "search" | "judgment"
+      "llm" | "extract" | "img_gen" | "search" | "judgment" | "transcription" | "speech_gen"
     >();
   });
 
@@ -50,11 +59,11 @@ describe("MODEL_CATEGORIES", () => {
 });
 
 describe("MTHDS_PROTOCOL_VERSION", () => {
-  it("is the protocol release this package follows, which keeps the judgment category", () => {
+  it("is the protocol release this package follows, which adds the two audio categories", () => {
     // 2.0.0 codes every error from the core registry and itemizes a verdict's faults as
-    // problem items, and 2.0.1 clarifies the order of a files map's checks; the model
-    // categories are unchanged from 1.0.0.
-    expect(MTHDS_PROTOCOL_VERSION).toBe("2.0.1");
+    // problem items, 2.0.1 clarifies the order of a files map's checks, and 2.1.0 adds the
+    // `transcription` and `speech_gen` categories, a new category being a minor bump.
+    expect(MTHDS_PROTOCOL_VERSION).toBe("2.1.0");
   });
 });
 
@@ -90,4 +99,19 @@ describe("MthdsApiClient.models reads any category", () => {
 
     expect(fetchSpy.mock.calls[0]![0]).toBe(`${BASE_URL}/v1/models?type=judgment`);
   });
+});
+
+describe("the audio categories on the wire", () => {
+  for (const category of ["transcription", "speech_gen"] as const) {
+    it(`sends the ${category} filter as ?type=${category} and keeps its entries`, async () => {
+      const served = { models: [{ name: `${category}-model`, type: category }] };
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, served));
+      const client = new MthdsApiClient({ baseUrl: BASE_URL, apiKey: "test-token" });
+
+      const deck = await client.models(category);
+
+      expect(fetchSpy.mock.calls[0]![0]).toBe(`${BASE_URL}/v1/models?type=${category}`);
+      expect(deck.models.map((entry) => entry.type)).toEqual([category]);
+    });
+  }
 });

@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The `audio` field kind (Breaking)**: the input-form and output-form descriptor types follow MTHDS standard `10.0.0`, where an `Audio`, or a concept refining it, is a node of `kind: "audio"` (`AudioFieldNode`, listed by `FIELD_KINDS` between `image` and `object`), and a `Transcript` or a `TranscriptSegment` is an `object`. The inputs template fills an audio input with its URL, as it does an image or a document: a bare `https://mock.invalid/url` in the compact shape and `{"url": …}` in the explicit one. Code that switches exhaustively over `FieldKind` must add an `audio` arm.
+- **The `transcription` and `speech_gen` model categories (Breaking)**: `MTHDS_PROTOCOL_VERSION` moves to `2.1.0`, whose `MODEL_CATEGORIES` add `transcription` (the models `PipeTranscribe` names) and `speech_gen` (those `PipeSpeechGen` names), so `mthds-agent models --type` and `MthdsApiClient.models()` accept both. Code that switches exhaustively over `ModelCategory` must add the two arms.
+
 ## [v0.38.0] - 2026-11-28
 
 ### Added

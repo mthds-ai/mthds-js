@@ -151,14 +151,20 @@ describe("the inputs-template corpus", () => {
         for (const node of walkNodes(field)) covered.add(node.kind);
       }
     }
+    // A kind awaiting its capture is the one declared gap, and it lapses on its
+    // own: once a regenerated corpus covers it, this first check fails, saying
+    // to delete the entry. It runs before the equality below, which would
+    // otherwise fail first with a plain set mismatch that names no cure.
+    for (const kind of KINDS_AWAITING_CAPTURE) {
+      expect(
+        covered.has(kind),
+        `the corpus now covers "${kind}": delete its KINDS_AWAITING_CAPTURE entry`,
+      ).toBe(false);
+    }
     // Equality both ways: a kind the corpus misses is a gap, and a kind it holds
-    // that the vocabulary no longer declares is a stale capture. A kind awaiting
-    // its capture is the one declared gap, and it lapses on its own: once a
-    // regenerated corpus covers it, the second assertion fails until the entry
-    // is deleted.
+    // that the vocabulary no longer declares is a stale capture.
     const expected = FIELD_KINDS.filter((kind) => !KINDS_AWAITING_CAPTURE.has(kind));
     expect([...covered].sort()).toEqual([...expected].sort());
-    for (const kind of KINDS_AWAITING_CAPTURE) expect(covered.has(kind)).toBe(false);
   });
 
   it("holds every pipe in both shapes and both formats", () => {

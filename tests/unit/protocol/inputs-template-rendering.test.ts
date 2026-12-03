@@ -469,9 +469,10 @@ describe("a slot signature", () => {
 describe("whether a compact slot keeps its envelope", () => {
   for (const { topic, field, expected } of ENVELOPE_RETENTION) {
     it(topic, () => {
-      // What a shaper is handed at a plural slot is one element at a time, so the envelope question
-      // is the element's. The corpus's only plural native slot is a `native.Audio[]`, a file node, so
-      // it captures no plural native object slot, which is why the rule is stated here: without it `native.Date[]` unwraps to a bare array of the very objects a single
+      // What a shaper is handed at a plural slot is one element at a time, so the envelope
+      // question is the element's. The corpus's only plural native slot is a `native.Audio[]`, a
+      // file node, so it captures no plural native object slot, which is why the rule is stated
+      // here: without it `native.Date[]` unwraps to a bare array of the very objects a single
       // `native.Date` keeps its envelope to avoid, and the template no longer runs.
       expect(keepsEnvelope(field)).toBe(expected);
       const compact = projectInputsTemplate({ fields: [field] }, { explicit: false });

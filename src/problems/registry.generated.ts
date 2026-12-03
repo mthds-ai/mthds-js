@@ -1323,11 +1323,11 @@ export const CORE_REGISTRY: { readonly [Code in CoreErrorCode]: RegistryEntry } 
     steps: {
       actor: {
         kind: "change_input",
-        detail: "Make the request smaller than {limit} bytes, then send it again.",
+        detail: "Make the request at most {limit} bytes, then send it again.",
       },
       other: {
         kind: "change_input",
-        detail: "Pass this to the caller, who must make the request smaller than {limit} bytes.",
+        detail: "Pass this to the caller, who must make the request at most {limit} bytes.",
       },
     },
     params: { limit: { type: "bytes" }, size: { type: "bytes" } },
@@ -1837,13 +1837,12 @@ export const CORE_REGISTRY: { readonly [Code in CoreErrorCode]: RegistryEntry } 
     steps: {
       actor: {
         kind: "change_input",
-        detail:
-          "Make the input '{input}' smaller than {limit} {unit}, then send the request again.",
+        detail: "Make the input '{input}' at most {limit} {unit}, then send the request again.",
       },
       other: {
         kind: "change_input",
         detail:
-          "Pass this to the caller, who must make the input '{input}' smaller than {limit} {unit}.",
+          "Pass this to the caller, who must make the input '{input}' at most {limit} {unit}.",
       },
     },
     params: {
@@ -3178,7 +3177,7 @@ export const CORE_REGISTRY: { readonly [Code in CoreErrorCode]: RegistryEntry } 
       actor: {
         kind: "change_input",
         detail:
-          "Shorten the inputs that the prompt of pipe '{pipe}' is written from, so that it renders fewer than {limit} characters, then send the request again.",
+          "Shorten the inputs that the prompt of pipe '{pipe}' is written from, so that it renders at most {limit} characters, then send the request again.",
       },
       other: {
         kind: "change_input",

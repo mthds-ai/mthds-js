@@ -19,7 +19,7 @@ import {
  *
  * The corpus pins the bytes for every captured pipe, which is the deliverable;
  * what it cannot pin is the behaviour on a form the capture holds no example of —
- * a pipe that declares no inputs at all, a plural native slot — or the entry
+ * a pipe that declares no inputs at all, a plural native object slot — or the entry
  * point's own contract on the format it is asked for. Those are stated here,
  * along with the one mechanism this side has that the Python twin does not: the
  * decimal point a float placeholder keeps in both serializations.
@@ -470,8 +470,8 @@ describe("whether a compact slot keeps its envelope", () => {
   for (const { topic, field, expected } of ENVELOPE_RETENTION) {
     it(topic, () => {
       // What a shaper is handed at a plural slot is one element at a time, so the envelope question
-      // is the element's. The corpus captures no plural native slot at all, which is why the rule is
-      // stated here: without it `native.Date[]` unwraps to a bare array of the very objects a single
+      // is the element's. The corpus's only plural native slot is a `native.Audio[]`, a file node, so
+      // it captures no plural native object slot, which is why the rule is stated here: without it `native.Date[]` unwraps to a bare array of the very objects a single
       // `native.Date` keeps its envelope to avoid, and the template no longer runs.
       expect(keepsEnvelope(field)).toBe(expected);
       const compact = projectInputsTemplate({ fields: [field] }, { explicit: false });
@@ -554,9 +554,11 @@ describe("a slot whose name collides with Object.prototype", () => {
 describe("an audio slot", () => {
   for (const { topic, field, explicit, format, expected } of AUDIO_TEMPLATES) {
     it(topic, () => {
-      // The `audio` kind joined the closed vocabulary at MTHDS standard 10.0.0, and the shared corpus
-      // captures no audio input yet, so its rule is held here: a file node carried by its URL, which
-      // never keeps the envelope in the compact shape, exactly as an `image` or a `document` does.
+      // The `audio` kind joined the closed vocabulary at MTHDS standard 10.0.0. The shared corpus captures
+      // the single and plural `native.Audio` slots in `scaffold_recording_natives`; these cases restate
+      // that rule beside the one no captured bundle declares, a concept refining `native.Audio`: a file
+      // node carried by its URL, which never keeps the envelope in the compact shape, exactly as an
+      // `image` or a `document` does.
       expect(keepsEnvelope(field)).toBe(false);
       expect(renderInputsTemplate({ fields: [field] }, { explicit, format })).toBe(expected);
     });

@@ -88,17 +88,6 @@ function readCorpusJson<T>(name: string): T {
 const MANIFEST = readCorpusJson<CorpusManifest>("inputs_template/manifest.json");
 const INPUT_FORM = readCorpusJson<InputForm>("input_form.json");
 
-/**
- * The kinds the standard defines that the shared corpus captures no example of yet.
- *
- * The corpus is regenerated from the reference engine, never edited here, so a kind the
- * standard adds reaches the vocabulary before the engine emits it and the capture holds it.
- * `audio` (MTHDS standard 10.0.0) is the one such kind: its projection is held in
- * `inputs-template-rendering.test.ts` until a capture from a `pipelex` that emits `audio`
- * nodes covers it, and its entry here is then deleted.
- */
-const KINDS_AWAITING_CAPTURE: ReadonlySet<string> = new Set(["audio"]);
-
 /** Every node of a descriptor tree, the top-level fields first, then depth-first. */
 function* walkNodes(node: InputFormItem): Generator<InputFormItem> {
   yield node;
@@ -144,27 +133,16 @@ describe("the inputs-template corpus", () => {
     expect([...MANIFEST.formats].sort()).toEqual(["json", "toml"]);
   });
 
-  it("exercises the whole closed kind vocabulary, but for the kinds awaiting a capture", () => {
+  it("exercises the whole closed kind vocabulary", () => {
     const covered = new Set<string>();
     for (const descriptor of Object.values(INPUT_FORM)) {
       for (const field of descriptor.fields) {
         for (const node of walkNodes(field)) covered.add(node.kind);
       }
     }
-    // A kind awaiting its capture is the one declared gap, and it lapses on its
-    // own: once a regenerated corpus covers it, this first check fails, saying
-    // to delete the entry. It runs before the equality below, which would
-    // otherwise fail first with a plain set mismatch that names no cure.
-    for (const kind of KINDS_AWAITING_CAPTURE) {
-      expect(
-        covered.has(kind),
-        `the corpus now covers "${kind}": delete its KINDS_AWAITING_CAPTURE entry`,
-      ).toBe(false);
-    }
     // Equality both ways: a kind the corpus misses is a gap, and a kind it holds
     // that the vocabulary no longer declares is a stale capture.
-    const expected = FIELD_KINDS.filter((kind) => !KINDS_AWAITING_CAPTURE.has(kind));
-    expect([...covered].sort()).toEqual([...expected].sort());
+    expect([...covered].sort()).toEqual([...FIELD_KINDS].sort());
   });
 
   it("holds every pipe in both shapes and both formats", () => {

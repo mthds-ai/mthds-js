@@ -105,6 +105,15 @@ export const OUTPUT_FORM_FIXTURE: OutputForm = {
       required: true,
     },
   },
+  "input_semantics_scaffold.scaffold_recording_natives": {
+    field: {
+      kind: "prose",
+      name: "output",
+      concept_ref: "native.Text",
+      description: "A text",
+      required: true,
+    },
+  },
   "input_semantics_output.output_structured": {
     field: {
       kind: "object",

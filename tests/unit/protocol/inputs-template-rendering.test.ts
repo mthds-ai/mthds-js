@@ -334,9 +334,10 @@ const PROTOTYPE_COLLIDING_SLOTS: InputFormTopLevelField[] = [
 ];
 
 /**
- * The audio slots of MTHDS standard `10.0.0`, which the shared corpus holds no capture of yet: a
- * `native.Audio` slot, a concept refining it, and a plural one. Each is an `audio` node, a file
- * carried by its URL exactly as an `image` or a `document` node is.
+ * The audio slots of MTHDS standard `10.0.0`: a `native.Audio` slot, a concept refining it, and a
+ * plural one. The shared corpus captures the native ones in `scaffold_recording_natives`; the
+ * refining concept is held here alone, since no captured bundle declares one. Each is an `audio`
+ * node, a file carried by its URL exactly as an `image` or a `document` node is.
  */
 const AUDIO_SLOT: InputFormTopLevelField = {
   name: "recording",

@@ -373,6 +373,7 @@ describe("input-form and contract shapes", () => {
       "enum",
       "document",
       "image",
+      "audio",
       "object",
       "list",
       "unknown",

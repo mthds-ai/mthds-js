@@ -2,7 +2,7 @@
  * Input-form descriptor — exact mirror of `mthds/protocol/input_form.py`.
  *
  * Normative page: "Input-Form Descriptor"
- * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `9.2.0`), with
+ * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `10.0.0`), with
  * the `hints` slot's shape from "Intent Hints"
  * (`mthds/docs/spec/intent-hints.md`), whose words are named in
  * `./intent_hints.ts`. The descriptor is the per-pipe,
@@ -78,6 +78,7 @@ export const FIELD_KINDS = [
   "enum",
   "document",
   "image",
+  "audio",
   "object",
   "list",
   "unknown",
@@ -343,6 +344,18 @@ export interface ImageFieldNode extends InputFormNodeCommon {
   kind: "image";
 }
 
+/**
+ * An audio recording supplied as a file or a URL, which a renderer may play.
+ * `native.Audio`, or a concept refining it, since MTHDS standard `10.0.0`. Like
+ * `document` and `image`, no accept-list and no upload affordance: what the
+ * value is rides `concept_ref` and `refines`, and how a renderer offers a file
+ * is the renderer's decision. A `Transcript` or a `TranscriptSegment` is an
+ * `object` node, never an `audio` one.
+ */
+export interface AudioFieldNode extends InputFormNodeCommon {
+  kind: "audio";
+}
+
 /** A structured concept. */
 export interface ObjectFieldNode extends InputFormNodeCommon {
   kind: "object";
@@ -390,6 +403,7 @@ export type InputFormItem =
   | EnumFieldNode
   | DocumentFieldNode
   | ImageFieldNode
+  | AudioFieldNode
   | ObjectFieldNode
   | ListFieldNode
   | UnknownFieldNode;

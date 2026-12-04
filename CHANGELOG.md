@@ -1,5 +1,19 @@
 # Changelog
 
+## [v0.39.0] - 2026-12-04
+
+### Added
+
+- **The `audio` field kind (Breaking)**: the input-form and output-form descriptor types follow MTHDS standard `10.0.0`, where an `Audio`, or a concept refining it, is a node of `kind: "audio"` (`AudioFieldNode`, listed by `FIELD_KINDS` between `image` and `object`), and a `Transcript` or a `TranscriptSegment` is an `object`. The inputs template fills an audio input with its URL, as it does an image or a document: a bare `https://mock.invalid/url` in the compact shape and `{"url": …}` in the explicit one. Code that switches exhaustively over `FieldKind` must add an `audio` arm.
+- **The `transcription` and `speech_gen` model categories (Breaking)**: `MTHDS_PROTOCOL_VERSION` moves to `2.1.0`, whose `MODEL_CATEGORIES` add `transcription` (the models `PipeTranscribe` names) and `speech_gen` (those `PipeSpeechGen` names), so `mthds-agent models --type` and `MthdsApiClient.models()` accept both. Code that switches exhaustively over `ModelCategory` must add the two arms.
+- **The audio error codes of the `10.0.0` registry**: `ERROR_CODES` gains `MODEL_SPEAKER_MISSING` (`model.speaker_missing`, whose parameters are the `model` and the position of the first `segment` left without a speaker) and `PIPE_PROMPT_TOO_LONG` (`pipe.prompt_too_long`, whose parameters are the `pipe`, the `part`, today only `speech_text`, and the `limit` and `size` in characters), each with its entry in `CORE_REGISTRY` and its parameters in `ProblemParamsByCode`.
+
+### Changed
+
+- **Standard version `10.0.0` and the core error registry `10.0.0` (Breaking)**: `MTHDS_STANDARD_VERSION` moves from `9.2.0` to `10.0.0`, so `mthds package init` writes `mthds_version = ">=10.0.0"`, the standard's own complete manifest example, which now carries that floor, validates, and a manifest capped below it, such as an exact `9.2.0`, `~9.2.0`, `^9.0.0`, `9.*` or `>=9.0.0, <10.0.0`, is no longer satisfied and the installer skips its method, while `>=9.2.0` still is. The native set `10.0.0` selects adds `native.Audio`, `native.Transcript` and `native.TranscriptSegment`, which the package meets only through the descriptors. The package vendors the registry of the standard's `10.0.0` content, and `MTHDS_ERROR_REGISTRY_VERSION` and `MTHDS_ERROR_REGISTRY_TARGET_VERSION` are `10.0.0`.
+- **`input.too_large` states its `unit` (Breaking)**: the code's parameters gain the required `unit` (`bytes`, `cells` or `seconds`), what `size` and `limit` count, and its sentences name it, so a client tells a file too heavy from a recording too long; code building an `input.too_large` problem must give it.
+- **`pipe.prompt_empty` reports an empty speech text**: its `part` gains `speech_text`, which a `PipeSpeechGen` whose `text` renders empty reports.
+
 ## [v0.38.0] - 2026-11-28
 
 ### Added

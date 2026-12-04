@@ -116,6 +116,7 @@ export type {
   EnumFieldNode,
   DocumentFieldNode,
   ImageFieldNode,
+  AudioFieldNode,
   ObjectFieldNode,
   ListFieldNode,
   UnknownFieldNode,

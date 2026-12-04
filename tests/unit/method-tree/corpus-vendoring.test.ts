@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -19,9 +19,23 @@ interface SourceRecord {
   sha256: string;
 }
 
+// tests/fixtures/ sits two levels below the repository, whose siblings hold `conformance`.
+const CONFORMANCE = join(dirname(CORPUS_PATH), "..", "..", "..", "conformance");
+const record = JSON.parse(readFileSync(CORPUS_SOURCE_PATH, "utf-8")) as SourceRecord;
+
+/** Whether the conformance checkout beside this repository holds `commit`. */
+function checkoutHolds(commit: string): boolean {
+  if (!existsSync(join(CONFORMANCE, ".git"))) return false;
+  const probe = spawnSync("git", ["-C", CONFORMANCE, "cat-file", "-e", `${commit}^{commit}`]);
+  return probe.status === 0;
+}
+
+// CI has no checkout beside this repository, so it skips this check; `make local-test` runs it.
+// Fetching a commit the checkout does not hold yet is the developer's call.
+const CHECKOUT_HOLDS_COMMIT = checkoutHolds(record.conformance_commit);
+
 describe("the vendored method-tree corpus", () => {
   const bytes = readFileSync(CORPUS_PATH);
-  const record = JSON.parse(readFileSync(CORPUS_SOURCE_PATH, "utf-8")) as SourceRecord;
 
   it("is the file its source record names, unedited since it was copied", () => {
     expect(createHash("sha256").update(bytes).digest("hex")).toBe(record.sha256);
@@ -34,22 +48,21 @@ describe("the vendored method-tree corpus", () => {
     expect(corpus.format).toBe(1);
   });
 
-  it("is the conformance repository's file at the recorded commit, when a checkout beside this one holds it", () => {
-    // tests/fixtures/ sits two levels below the repository, whose siblings hold `conformance`.
-    const conformance = join(dirname(CORPUS_PATH), "..", "..", "..", "conformance");
-    if (!existsSync(join(conformance, ".git"))) return; // Not checked out here, as in CI.
-    const corpusPath = record.source.replace(/^conformance\//, "");
-    let committedBytes: Buffer;
-    try {
+  it.runIf(CHECKOUT_HOLDS_COMMIT)(
+    `is the conformance repository's file at the recorded commit, when a checkout beside this one holds it${
+      CHECKOUT_HOLDS_COMMIT
+        ? ""
+        : ` (skipped: no ../conformance checkout holding ${record.conformance_commit})`
+    }`,
+    () => {
+      const corpusPath = record.source.replace(/^conformance\//, "");
       // The recorded commit, not the working tree, which may be on another branch or edited.
-      committedBytes = execFileSync(
+      const committedBytes = execFileSync(
         "git",
-        ["-C", conformance, "show", `${record.conformance_commit}:${corpusPath}`],
-        { stdio: ["ignore", "pipe", "ignore"], maxBuffer: 64 * 1024 * 1024 },
+        ["-C", CONFORMANCE, "show", `${record.conformance_commit}:${corpusPath}`],
+        { stdio: ["ignore", "pipe", "pipe"], maxBuffer: 64 * 1024 * 1024 },
       );
-    } catch {
-      return; // The checkout does not hold the commit yet; fetching it is the developer's call.
-    }
-    expect(bytes.equals(committedBytes)).toBe(true);
-  });
+      expect(bytes.equals(committedBytes)).toBe(true);
+    },
+  );
 });

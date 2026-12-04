@@ -320,7 +320,12 @@ describe.skipIf(RUNS_AS_ROOT)("a directory that cannot be listed", () => {
   });
 });
 
-describe.skipIf(!CASE_INSENSITIVE)("a lone file named in another case", () => {
+// CI runs on Linux, whose file system is case-sensitive, so it skips these; `make local-test` runs them.
+const LONE_FILE_IN_ANOTHER_CASE = `a lone file named in another case${
+  CASE_INSENSITIVE ? "" : " (skipped: this host's file system is case-sensitive)"
+}`;
+
+describe.skipIf(!CASE_INSENSITIVE)(LONE_FILE_IN_ANOTHER_CASE, () => {
   it("takes the name the file system holds", async () => {
     write("main.mthds", 'domain = "x"\n');
     const typed = await listMethodTree(join(workspace, "MAIN.mthds"));

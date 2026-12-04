@@ -244,6 +244,7 @@ function multiplicitySuffix(field: InputFormItem): string {
     case "enum":
     case "document":
     case "image":
+    case "audio":
     case "object":
     case "unknown":
       return "";
@@ -282,13 +283,16 @@ export function nativeCode(node: InputFormItem): string | null {
 /**
  * Whether this slot's compact form keeps the ceremonial envelope instead of unwrapping.
  *
- * Two ways to earn it, and both mean the same thing — a bare value at this
- * position is not re-shapable, so unwrapping would pin a template that does not
- * run. Either the native is one a shaper cannot build top-down at all, or the
- * descriptor states it as an object: a shaper's bare-value arm dispatches a native
- * on its scalar kind, so it rejects the object outright. `native.Date` is the
- * second case — it is a scalar a shaper knows, until the optional `time` beside
- * its required `date` makes the rendered form an object.
+ * Two ways to earn it. Either the native is one a shaper cannot build top-down at
+ * all, or the descriptor states it as an object, and every native stated as an
+ * object keeps its envelope, as a rule of the reference projection the shared
+ * corpus pins. For most of them the envelope is the only form that runs: a
+ * shaper's bare-value arm dispatches a native on its scalar kind, so it rejects
+ * the object outright. `native.Date` is that case — it is a scalar a shaper
+ * knows, until the optional `time` beside its required `date` makes the rendered
+ * form an object. A native that is an object in its own right, such as
+ * `native.Transcript`, would shape bare as well; it keeps the envelope because
+ * the rule is the kind's, not the shaper's verdict on one native.
  *
  * **A list is decided by its element, on both paths.** What a shaper is handed at
  * a plural slot is one element at a time, so the question is the element's, never
@@ -318,6 +322,7 @@ export function keepsEnvelope(node: InputFormItem): boolean {
     case "enum":
     case "document":
     case "image":
+    case "audio":
     case "unknown":
       return false;
   }
@@ -338,6 +343,7 @@ export function slotContentKey(node: InputFormItem): string | null {
     case "enum":
       return TEXT_CONTENT_KEY;
     case "image":
+    case "audio":
     case "document":
       return FILE_CONTENT_KEY;
     case "object":
@@ -351,7 +357,7 @@ export function slotContentKey(node: InputFormItem): string | null {
  * The value one descriptor node takes inside a content mapping.
  *
  * A scalar-typed node is its bare placeholder; a concept-typed one (`image`,
- * `document`, `object`) is the content mapping its concept carries, because that
+ * `document`, `audio`, `object`) is the content mapping its concept carries, because that
  * is what sits at the field in the payload.
  *
  * One case reads as a scalar and is not: a nested node that names a native concept
@@ -374,6 +380,7 @@ export function projectValue(node: InputFormItem, name: string): TemplateValue {
       return leafPlaceholder(node, name);
     }
     case "image":
+    case "audio":
     case "document":
       return { [FILE_CONTENT_KEY]: leafPlaceholder(node, FILE_CONTENT_KEY) };
     case "object":
@@ -415,6 +422,7 @@ function leafPlaceholder(node: InputFormItem, name: string): TemplateValue {
       // are strings, whatever words `options` gives them: a template holds values, not labels.
       return node.choices.length > 0 ? node.choices[0]! : `${name}_value`;
     case "image":
+    case "audio":
     case "document":
       return `${MOCK_URL_PREFIX}${FILE_CONTENT_KEY}`;
     case "object":
@@ -454,6 +462,7 @@ function slotContent(node: InputFormItem, name: string): TemplateValue {
     case "boolean":
     case "enum":
     case "image":
+    case "audio":
     case "document":
       return projectValue(node, name);
   }
@@ -507,6 +516,7 @@ function compactSlot(field: InputFormField): TemplateValue {
     case "boolean":
     case "enum":
     case "image":
+    case "audio":
     case "document":
       return compactValue(field, field.name);
   }

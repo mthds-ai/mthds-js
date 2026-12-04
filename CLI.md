@@ -1060,6 +1060,8 @@ With the **API runner**, the command reads the pipe's input form from `POST /v1/
 
 The JSON output is `{ "success": true, "pipe_ref": "<domain.pipe_code>", "inputs": { … } }`, where `pipe_ref` is the pipe the runner resolved. A pipe that declares no inputs prints `inputs: {}`, or a TOML comment saying so.
 
+A file input is filled in with its URL: an image, a document and, since MTHDS standard `10.0.0`, an audio recording (`native.Audio` or a concept refining it) each show the placeholder `https://mock.invalid/url`, as a bare value in the light template and as `{"url": …}` inside the envelope with `--explicit`. A `native.Transcript` input is a structured one, filled in field by field.
+
 Failures print the problem on stderr and exit 1:
 
 - on the API runner, a target that is neither a `.mthds` file nor a directory, a tree holding no `.mthds` file, a tree the standard refuses, and an `-L` directory that would add a second tree are each a `client.argument_invalid`, and an unreadable file, target directory or `-L` directory is a `client.file_unreadable` whose `reason` is the system's own code in lower case, such as `enoent` for a target that is not there or `eacces` for one the system refuses, all before the runner is called;
@@ -1092,4 +1094,25 @@ All arguments are forwarded to `pipelex-agent codegen`; the output contract (two
 ```bash
 mthds-agent codegen types ./my_pipes/ --target python-pydantic -o ./generated/
 mthds-agent codegen check ./generated/ --format json
+```
+
+### `mthds-agent models`
+
+List the model deck the runner routes to: its models, and its aliases and waterfalls when the runner serves them.
+
+```bash
+mthds-agent models [--type <category>]
+```
+
+| Option | Type | Required | Description |
+|---|---|---|---|
+| `--type <category>` | string | no | Keep only the models of one category of the MTHDS Protocol: `llm`, `extract`, `img_gen`, `search`, `judgment`, `transcription` or `speech_gen` |
+
+The categories are the protocol's (`MODEL_CATEGORIES`), `transcription` (the models a `PipeTranscribe` names) and `speech_gen` (those a `PipeSpeechGen` names) joining at protocol `2.1.0`. On the API runner, a `--type` outside that list fails as `client.argument_invalid` before any request is sent, naming every category it accepts, and an accepted one is sent as `GET /v1/models?type=<category>`. On the pipelex runner, the command is forwarded to `pipelex-agent models`. A deck entry whose category this version does not know is kept with its raw `type`, never dropped.
+
+**Examples:**
+
+```bash
+mthds-agent --runner api models
+mthds-agent --runner api models --type transcription
 ```

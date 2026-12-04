@@ -7,7 +7,8 @@ import { MthdsApiClient } from "../../../src/runners/api/client.js";
 
 // `mthds-agent models --runner api` lists the deck the runner routes to, filtered by
 // one of the protocol's model categories. The categories it accepts and names are
-// the protocol's own, read from `MODEL_CATEGORIES`, so `judgment` is one of them.
+// the protocol's own, read from `MODEL_CATEGORIES`, so `judgment`, `transcription` and
+// `speech_gen` are among them.
 
 const BASE_URL = "http://localhost:8081";
 
@@ -61,6 +62,18 @@ describe("mthds-agent models on the API runner", () => {
     expect(fetchSpy.mock.calls[0]![0]).toBe(`${BASE_URL}/v1/models?type=judgment`);
     expect(JSON.parse(String(stdoutSpy.mock.calls[0]![0]))).toEqual(deck);
   });
+
+  for (const category of ["transcription", "speech_gen"]) {
+    it(`accepts --type ${category}, an audio category of protocol 2.1.0`, async () => {
+      const deck = { models: [{ name: `${category}-model`, type: category }], aliases: {} };
+      const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, deck));
+
+      await makeProgram().parseAsync(["models", "--type", category], { from: "user" });
+
+      expect(fetchSpy.mock.calls[0]![0]).toBe(`${BASE_URL}/v1/models?type=${category}`);
+      expect(JSON.parse(String(stdoutSpy.mock.calls[0]![0]))).toEqual(deck);
+    });
+  }
 
   it("refuses a category the protocol does not define, naming every one it does", async () => {
     const fetchSpy = vi.spyOn(globalThis, "fetch");

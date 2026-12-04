@@ -30,7 +30,7 @@ import type { ProblemItem } from "../problems/types.js";
  * is the `info.version` of `mthds-protocol.openapi.yaml` and what a runner reports
  * as `protocol_version` from `GET /version`.
  */
-export const MTHDS_PROTOCOL_VERSION = "2.0.1";
+export const MTHDS_PROTOCOL_VERSION = "2.1.0";
 
 // ── Run responses (`POST /execute` 200, `POST /start` 202) ───────────
 
@@ -75,14 +75,24 @@ export interface RunResultStart {
  * model serves, and so the pipes that can name it: `llm` (`LLMSetting`:
  * `PipeLLM`, `PipeStructure`), `extract` (`ExtractSetting`: `PipeExtract`),
  * `img_gen` (`ImgGenSetting`: `PipeImgGen`), `search` (`SearchSetting`:
- * `PipeSearch`) and `judgment` (`JudgmentSetting`: `PipeJudge`).
+ * `PipeSearch`), `judgment` (`JudgmentSetting`: `PipeJudge`), and, since
+ * protocol `2.1.0`, `transcription` (`TranscriptionSetting`: `PipeTranscribe`)
+ * and `speech_gen` (`SpeechGenSetting`: `PipeSpeechGen`).
  *
  * A `const` tuple so that the {@link ModelCategory} union is derived from it and
  * the runtime list and the type cannot drift. It is the closed set a runner may
  * emit in a deck entry's `type` and accept on the `GET /models?type=` filter;
  * what a client reads is wider (see {@link ModelInfo}).
  */
-export const MODEL_CATEGORIES = ["llm", "extract", "img_gen", "search", "judgment"] as const;
+export const MODEL_CATEGORIES = [
+  "llm",
+  "extract",
+  "img_gen",
+  "search",
+  "judgment",
+  "transcription",
+  "speech_gen",
+] as const;
 
 /** A model category the protocol defines — the closed set of {@link MODEL_CATEGORIES}. */
 export type ModelCategory = (typeof MODEL_CATEGORIES)[number];

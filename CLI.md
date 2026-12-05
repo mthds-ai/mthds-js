@@ -90,13 +90,13 @@ Get a Pipelex API key through the browser, for runs on the hosted Pipelex API. F
 mthds login
 ```
 
-Runs `pipelex login`, which opens the Pipelex app in your browser. Once you are signed in, the app creates a Pipelex API key (it starts with `plx_sk_`) and hands it back to the command, which checks it against the hosted API and saves it as `PIPELEX_API_KEY` in pipelex's home `.env` file: `~/.pipelex/.env`, or the `.env` in `PIPELEX_HOME` when that is set. The key is never printed. `PIPELEX_APP_URL` points the command at another Pipelex app, and `PIPELEX_BASE_URL` at another hosted API.
+Runs `pipelex login`, which opens the Pipelex Studio in your browser. Once you are signed in, the Studio creates a Pipelex API key (it starts with `plx_sk_`) and hands it back to the command, which checks it against the hosted API and saves it as `PIPELEX_API_KEY` in pipelex's home `.env` file: `~/.pipelex/.env`, or the `.env` in `PIPELEX_HOME` when that is set. The key is never printed. `PIPELEX_APP_URL` points the command at another deployment of the Pipelex Studio, and `PIPELEX_BASE_URL` at another hosted API.
 
 The key serves pipelex's own hosted runs: a `pipelex run` or `pipelex-agent run` that executes on the hosted API, with `--hosted` or under `[run] execution = "hosted"`, including those made through the pipelex runner (see [Where the pipelex runner executes a run](#where-the-pipelex-runner-executes-a-run)). The API runner does not read it: it uses its own `api-key` (`MTHDS_API_KEY`) from `~/.mthds/config`, set with `mthds runner setup api` or `mthds config set api-key`. Setting one key does not set the other.
 
 If pipelex is not installed, the command installs it first. The command needs pipelex 0.79.0 or later, the first release with `pipelex login`, and it does not upgrade a pipelex that is already installed: with an older one, `pipelex` refuses `login` as an unknown command and `mthds login` fails. Upgrade it with `uv tool install --upgrade "pipelex>=0.79.0"`.
 
-`mthds login` takes no options. On a machine with no browser, run pipelex's own paste form, `pipelex login --paste`, and paste a key created in the Pipelex app.
+`mthds login` takes no options. On a machine with no browser, run pipelex's own paste form, `pipelex login --paste`, and paste a key created in the Pipelex Studio.
 
 **Examples:**
 
@@ -104,7 +104,7 @@ If pipelex is not installed, the command installs it first. The command needs pi
 # Get a Pipelex API key through the browser
 mthds login
 
-# On a machine with no browser, paste a key created in the Pipelex app
+# On a machine with no browser, paste a key created in the Pipelex Studio
 pipelex login --paste
 ```
 
@@ -358,7 +358,7 @@ Configuration values are resolved in this order: **environment variables > confi
 
 ### Secrets are never shown whole
 
-Whatever these commands print lands in a terminal's scrollback, an agent's transcript or a log, so no command of `mthds` or `mthds-agent` shows the API key whole. `config set`, `config get` and `config list`, `runner status` and `runner setup` show it masked: never more than a quarter of its characters, taken as up to its first twelve and its last four around `…`. A Pipelex API key, `plx_sk_` followed by 64 hexadecimal characters and a checksum, shows as the prefix the Pipelex app lists it by and its last four characters, such as `plx_sk_a1b2c…9f3e`, so you can tell which key is configured. A key shorter than sixteen characters shows as `…` alone. A base URL never holds credentials, which the client refuses, but a value set in `MTHDS_BASE_URL` or by hand in `~/.mthds/config`, or refused by `config set`, may: a value holding an `@` is shown, and quoted in a refusal, with everything before its last `@` replaced by `…`, such as `…@example.com`. Credentials can only stand before an `@`, so this hides them however the value is written, with or without a scheme, slashes or surrounding spaces. `mthds-agent doctor` shows the configuration the same way, and reports the API key only as `configured` or `not set`.
+Whatever these commands print lands in a terminal's scrollback, an agent's transcript or a log, so no command of `mthds` or `mthds-agent` shows the API key whole. `config set`, `config get` and `config list`, `runner status` and `runner setup` show it masked: never more than a quarter of its characters, taken as up to its first twelve and its last four around `…`. A Pipelex API key, `plx_sk_` followed by 64 hexadecimal characters and a checksum, shows as the prefix the Pipelex Studio lists it by and its last four characters, such as `plx_sk_a1b2c…9f3e`, so you can tell which key is configured. A key shorter than sixteen characters shows as `…` alone. A base URL never holds credentials, which the client refuses, but a value set in `MTHDS_BASE_URL` or by hand in `~/.mthds/config`, or refused by `config set`, may: a value holding an `@` is shown, and quoted in a refusal, with everything before its last `@` replaced by `…`, such as `…@example.com`. Credentials can only stand before an `@`, so this hides them however the value is written, with or without a scheme, slashes or surrounding spaces. `mthds-agent doctor` shows the configuration the same way, and reports the API key only as `configured` or `not set`.
 
 No command prints the raw key. It is where you set it: in `MTHDS_API_KEY`, or as `MTHDS_API_KEY` in `~/.mthds/config`, a file only its owner can read.
 

@@ -171,7 +171,7 @@ In the constructor, an explicitly-passed `apiKey` wins over `MTHDS_API_KEY` from
 
 There is one class, not a client wrapped by a runner. `MthdsApiClient implements Runner`:
 
-- **`pipelex-app`** instantiates it directly and uses its protocol subset (`execute`, `start`, `validate`, `version`).
+- **`pipelex-studio`** instantiates it directly and uses its protocol subset (`execute`, `start`, `validate`, `version`).
 - **The CLI** gets it via `createRunner('api')`, which wires the config-derived base URL + token, and uses the full `Runner` surface (protocol + `health`) and `pipeIo`.
 
 ## Run lifecycle lives in `@pipelex/sdk`

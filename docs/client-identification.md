@@ -1,6 +1,6 @@
 # Client identification (`User-Agent`)
 
-Every request `MthdsApiClient` sends to an MTHDS runner or to the Pipelex hosted API carries a `User-Agent` header that says which program sent it. The hosted platform parses it into a client surface for product analytics and its access log, which is how it tells a run started from the `mthds` CLI apart from one started by an SDK script, the web app or a hand-written `curl`. The convention is shared by every first-party client and is fixed by the spec `conformance/specs/client-identification.md`, which lives in the `conformance` repo beside the test that verifies it; this page describes how `mthds-js` implements it.
+Every request `MthdsApiClient` sends to an MTHDS runner or to the Pipelex hosted API carries a `User-Agent` header that says which program sent it. The hosted platform parses it into a client surface for product analytics and its access log, which is how it tells a run started from the `mthds` CLI apart from one started by an SDK script, the Pipelex Studio or a hand-written `curl`. The convention is shared by every first-party client and is fixed by the spec `conformance/specs/client-identification.md`, which lives in the `conformance` repo beside the test that verifies it; this page describes how `mthds-js` implements it.
 
 The header is self-declared and unauthenticated. It is analytics metadata only and never gates authorization, rate limits or entitlements. It never contains a secret, a user identifier, an email or a hostname.
 
@@ -18,7 +18,7 @@ For example, the library used on its own on Node:
 mthds-js/0.26.0 node/22.4.0 (darwin; arm64)
 ```
 
-- `mthds-js/<version>` is this package's own release number, read from the `MTHDS_JS_VERSION` constant in `src/version.ts`. A unit test (`tests/unit/version.test.ts`) fails the suite whenever that constant and `package.json` disagree, so the two cannot drift. A constant is used rather than a runtime read of `package.json` because consumers bundle this SDK (for example `pipelex-app` under Next.js), where resolving the manifest relative to the module does not work.
+- `mthds-js/<version>` is this package's own release number, read from the `MTHDS_JS_VERSION` constant in `src/version.ts`. A unit test (`tests/unit/version.test.ts`) fails the suite whenever that constant and `package.json` disagree, so the two cannot drift. A constant is used rather than a runtime read of `package.json` because consumers bundle this SDK (for example `pipelex-studio` under Next.js), where resolving the manifest relative to the module does not work.
 - The runtime token is `node/<process.versions.node>`, `bun/<version>` or `deno/<version>`, followed by the `(<os>; <arch>)` comment. When the runtime version cannot be read, the runtime token is omitted.
 - **In a browser or a web worker, no `User-Agent` is set at all**, including an Electron renderer that also exposes `process.versions.node`. Browsers either ignore the header or turn the request into a CORS preflight the API refuses, so browser traffic is identified by the browser's own `User-Agent`.
 

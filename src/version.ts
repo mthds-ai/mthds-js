@@ -6,7 +6,7 @@
  * release that bumps `package.json` without this line cannot pass its gates.
  *
  * Why a constant rather than reading `package.json` at runtime: the SDK is
- * bundled by consumers (Next.js / Turbopack in `pipelex-app`), where a
+ * bundled by consumers (Next.js / Turbopack in `pipelex-studio`), where a
  * `createRequire(import.meta.url)` of `../../../package.json` does not resolve,
  * and `tsconfig`'s `rootDir: "src"` keeps a JSON import of the manifest out of
  * the compiled tree. A literal works identically from `src/`, `dist/` and any

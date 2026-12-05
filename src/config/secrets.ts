@@ -5,13 +5,13 @@
 
 import type { ConfigKey } from "./config.js";
 
-/** The mark standing for a secret's hidden characters, as the Pipelex app lists a key by its prefix. */
+/** The mark standing for a secret's hidden characters, as the Pipelex Studio lists a key by its prefix. */
 export const HIDDEN_MARK = "…";
 
 /** A secret shorter than this is shown as the mark alone: a short key would be guessed from any part of it. */
 const SHORTEST_PARTLY_SHOWN = 16;
 
-/** The most leading characters shown: a Pipelex key's `plx_sk_` and the five the Pipelex app lists it by. */
+/** The most leading characters shown: a Pipelex key's `plx_sk_` and the five the Pipelex Studio lists it by. */
 const MOST_LEADING_SHOWN = 12;
 
 /** The most trailing characters shown, which tell apart two keys sharing a prefix. */
@@ -20,7 +20,7 @@ const MOST_TRAILING_SHOWN = 4;
 /**
  * A secret as the CLIs show it: never more than a quarter of its characters, taken as up to its
  * first twelve and its last four around `…`, so that a Pipelex API key (`plx_sk_`, then 64
- * hexadecimal characters and a checksum) shows the prefix the Pipelex app lists it by and its last
+ * hexadecimal characters and a checksum) shows the prefix the Pipelex Studio lists it by and its last
  * four characters, such as `plx_sk_a1b2c…9f3e`. A secret shorter than sixteen characters is shown as
  * `…` alone, and an empty one, a setting with no value, as the empty string.
  */

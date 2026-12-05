@@ -31,7 +31,7 @@ describe("maskSecret", () => {
     expect(maskSecret("0123456789abcdef")).toBe("01…ef");
   });
 
-  it("shows a Pipelex key by the prefix the Pipelex app lists it by and its last four characters", () => {
+  it("shows a Pipelex key by the prefix the Pipelex Studio lists it by and its last four characters", () => {
     expect(maskSecret(PIPELEX_SHAPED_KEY)).toBe("plx_sk_01234…3c4d");
   });
 

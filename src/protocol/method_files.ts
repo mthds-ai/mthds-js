@@ -1,6 +1,6 @@
 /**
  * The canonical **catalog serialization** of a method's source files — the JSON
- * `[{ name, content }]` array form (the webapp-editor format) that the hosted
+ * `[{ name, content }]` array form (the format of the Pipelex Studio's editor) that the hosted
  * platform persists for a stored method's `.mthds` source and its custom
  * PipeFunc `python`.
  *

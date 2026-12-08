@@ -2,7 +2,7 @@
  * Input-form descriptor — exact mirror of `mthds/protocol/input_form.py`.
  *
  * Normative page: "Input-Form Descriptor"
- * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `10.0.0`), with
+ * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `11.1.0`), with
  * the `hints` slot's shape from "Intent Hints"
  * (`mthds/docs/spec/intent-hints.md`), whose words are named in
  * `./intent_hints.ts`. The descriptor is the per-pipe,

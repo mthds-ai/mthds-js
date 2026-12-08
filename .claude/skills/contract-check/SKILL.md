@@ -271,7 +271,7 @@ That last row is how this skill keeps its stance: it detects drift and does not 
 
 Severity follows who breaks, not how big the diff is:
 
-- `high` — a shipped consumer (an AI agent, the `mthds` plugin, `pipelex-app`, `conformance`) reads the surface and would act on the wrong description; or the code contradicts a spec surface that carries a `> Verified by:` link, so a conformance test is already lying or about to fail.
+- `high` — a shipped consumer (an AI agent, the `mthds` plugin, `pipelex-studio`, `conformance`) reads the surface and would act on the wrong description; or the code contradicts a spec surface that carries a `> Verified by:` link, so a conformance test is already lying or about to fail.
 - `normal` — an undocumented addition: the code works, the spec under-describes it.
 - `low` — wording, or awareness-only.
 
@@ -337,6 +337,6 @@ ledger commit
 - **Never write a `wip/contract-check-*.md` report.** That was this skill's output until the workspace ledger existed, and it is the shape the ledger replaced: a file nobody reads, in a repo that often is not the one that has to act. Findings go to `ledger new` (Step 6), durable knowledge goes to `mthds-js/docs/`, and the summary goes to the session.
 - **Specs and conformance are a linked pair.** If the resolution to a finding is to edit a spec in `conformance/specs/`, the matching test under `conformance/tests/` must be updated in the same change, and `make check-spec-links` (run from the `conformance` repo) must pass — it enforces the bidirectional `> Verified by:` ↔ `pytestmark = pytest.mark.spec(...)` links. A spec edit that renames a heading or documents a new surface without touching its test will fail that gate. Say so in the item body whenever a finding points at a spec edit — the agent who picks it up needs to know the spec and its test move together in one `conformance` pull request.
 - The `mthds` interactive CLI does not have a spec yet (it's user-facing, not machine-facing). Flag notable changes for awareness but don't treat them as spec violations.
-- The `mthds-agent` CLI spec and the MTHDS Protocol spec are the most critical, because AI agents, the `skills` plugin, and `pipelex-app` depend on their exact output/wire formats.
+- The `mthds-agent` CLI spec and the MTHDS Protocol spec are the most critical, because AI agents, the `skills` plugin, and `pipelex-studio` depend on their exact output/wire formats.
 - When checking passthrough behavior, pay special attention to how arguments are constructed and forwarded — even small changes (extra flags, different ordering) can break downstream consumers.
 - This skill detects discrepancies — it does not assign blame. The code might be wrong, the spec might be stale, or both might need updating. That's a human decision, and when the check cannot tell which side moved, the item it files is a `decision` (Step 6d) rather than a task pointed at one side.

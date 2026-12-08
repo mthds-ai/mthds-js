@@ -202,7 +202,7 @@ function outcomeUnknown(runId: string | undefined): Problem {
 
 /**
  * Client for any MTHDS runner — and THE API runner (parity D8). One class,
- * two consumers: `pipelex-app` instantiates it directly as a protocol client,
+ * two consumers: `pipelex-studio` instantiates it directly as a protocol client,
  * the CLI gets it via `createRunner()` as a full `Runner`. It carries the
  * protocol surface plus the Pipelex API's pipe I/O extension.
  *

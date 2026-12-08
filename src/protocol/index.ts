@@ -126,15 +126,18 @@ export type {
 export type { PipeOutputFormDescriptor, OutputForm } from "./output_form.js";
 export {
   HINT_KEYS,
+  INTENT_SITE_CLASSES,
   INTENT_WORDS,
+  INTENT_WORD_SITES,
   PART_WORDS,
   ROLE_WORDS,
+  intentWordAppliesTo,
   isHintKey,
   isIntentWord,
   isPartWord,
   isRoleWord,
 } from "./intent_hints.js";
-export type { HintKey, IntentWord, PartWord, RoleWord } from "./intent_hints.js";
+export type { HintKey, IntentSiteClass, IntentWord, PartWord, RoleWord } from "./intent_hints.js";
 
 // ── The inputs-template projection ───────────────────────────────────
 // A pipe's fill-in template, projected client-side from the `input_form`

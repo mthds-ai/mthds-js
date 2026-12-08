@@ -1,5 +1,16 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The `webpage` intent word**: `INTENT_WORDS` gains `webpage`, which MTHDS standard `11.1.0` defines for a document-valued site whose value is a page on the web, given by its address, so a consumer can ask for the address first rather than for an upload. Code that switches exhaustively over `IntentWord` must add a `webpage` arm.
+- **The sites each intent word applies to**: `mthds/protocol` exports `INTENT_WORD_SITES`, the value classes (`INTENT_SITE_CLASSES`: `text`, `number`, `image`, `document`) each `intent` word applies to, and `intentWordAppliesTo(word, site)`, so a consumer can tell an applicable word from one it ignores: `webpage` applies to a document-valued site only, `scan` to an image-valued or a document-valued one.
+
+### Changed
+
+- **Standard version `11.1.0` and the core error registry `11.1.0` (Breaking)**: `MTHDS_STANDARD_VERSION` moves from `10.0.0` to `11.1.0`, so `mthds package init` writes `mthds_version = ">=11.1.0"`, the standard's own complete manifest example, which now carries that floor, validates, and a manifest capped below it, such as an exact `10.0.0` or `11.0.0`, `^10.0.0`, `10.*`, `~11.0.0` or `>=10.0.0, <11.0.0`, is no longer satisfied and the installer skips its method, while `>=10.0.0` still is. The native set is still the one pinned at `10.0.0`, and the rules `11.0.0` added on a contract fact's `pattern` and a PipeExtract's `page_views_dpi` are the runner's to enforce. The package vendors the registry of the `v11.1.0` release, whose codes are those of `10.0.0`, and `MTHDS_ERROR_REGISTRY_VERSION` and `MTHDS_ERROR_REGISTRY_TARGET_VERSION` are `11.1.0`.
+
 ## [v0.39.0] - 2026-12-04
 
 ### Added

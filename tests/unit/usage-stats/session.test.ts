@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { Command, Option } from "commander";
-import { hostedFromOptions } from "../../../src/usage-stats/session.js";
+import { hostedFromOptions, installUsageStats } from "../../../src/usage-stats/session.js";
 
 // `hosted` comes from a run command's `--hosted` or `--local` as Commander parsed them, never from
 // a token that merely looks like one.
@@ -43,5 +43,35 @@ describe("hostedFromOptions", () => {
     const stub = new Command("pipe").allowUnknownOption();
     expect(hostedFromOptions("run pipe", stub)).toBe(undefined);
     expect(hostedFromOptions("install", parsedRunPipe(["t", "--local"]))).toBe(undefined);
+  });
+});
+
+describe("installUsageStats", () => {
+  // Every command of both CLIs runs under it, `mthds-agent`'s passthrough to a blocking child
+  // included: a SIGTERM listener here would keep Node from dying on SIGTERM while that child
+  // blocks the event loop, so the signal would be lost. The one SIGTERM listener lives around
+  // `mthds run`'s wait on the API runner.
+  it("leaves SIGTERM to Node", () => {
+    const before = {
+      exit: process.listeners("exit"),
+      SIGINT: process.listeners("SIGINT"),
+      SIGTERM: process.listenerCount("SIGTERM"),
+    };
+    try {
+      installUsageStats(new Command(), {
+        surface: "mthds",
+        toolVersion: "0.0.0",
+        printsNotice: false,
+      });
+
+      expect(process.listenerCount("SIGTERM")).toBe(before.SIGTERM);
+    } finally {
+      for (const listener of process.listeners("exit")) {
+        if (!before.exit.includes(listener)) process.off("exit", listener);
+      }
+      for (const listener of process.listeners("SIGINT")) {
+        if (!before.SIGINT.includes(listener)) process.off("SIGINT", listener);
+      }
+    }
   });
 });

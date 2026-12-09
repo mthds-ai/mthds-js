@@ -11,7 +11,7 @@ The problem module (`src/problems/`) imports nothing but itself and the protocol
 | Export | `mthds` | `mthds/errors` | `mthds/protocol` |
 |---|---|---|---|
 | `PipelineRequestError`, `ProblemError` and the problem module (types, registry, readers, builders, renderers) | yes | yes | yes |
-| `ApiResponseError`, `RunStillRunningError`, `ApiTransportError`, `BlobUploadError`, `MalformedBlobsAnswerError` | yes | yes | no (runner layer) |
+| `ApiResponseError`, `RunStillRunningError`, `RunFailedError`, `ApiTransportError`, `BlobUploadError`, `MalformedBlobsAnswerError` | yes | yes | no (runner layer) |
 
 `mthds/errors` carries the whole taxonomy and nothing that reaches `node:fs`, so a module bundled for a browser imports from it. For why the entry point exists, see [architecture.md → "Why `mthds/errors` exists"](./architecture.md#why-mthdserrors-exists).
 
@@ -58,6 +58,7 @@ flowchart TD
     PE["ProblemError<br/>carries problem"]
     ARE["ApiResponseError<br/>an answer that is not the result"]
     RSR["RunStillRunningError<br/>202 on execute"]
+    RFE["RunFailedError<br/>a followed run ended without a result"]
     ATE["ApiTransportError<br/>no answer"]
     MBA["MalformedBlobsAnswerError<br/>a /blobs/missing answer not shaped as the protocol says"]
     BUE["BlobUploadError<br/>an upload of a blob failed"]
@@ -65,6 +66,7 @@ flowchart TD
     PRE --> PE
     PE --> ARE
     ARE --> RSR
+    PE --> RFE
     PE --> ATE
     PE --> MBA
     PRE --> BUE
@@ -84,6 +86,12 @@ The runtime answered, and the answer is not the route's result. Beside `problem`
 
 A blocking `execute` the runtime accepted asynchronously, a `202` with the run's id, read as `client.follow_failed`: the run keeps going and this client does not follow it. It adds `runId`, `retryAfterSeconds` (the `Retry-After` header) and `location` (the `Location` header). Read the run by its id with the durable run API of [`@pipelex/sdk`](./run-lifecycle.md) rather than start it again.
 
+### `RunFailedError`
+
+A run `runAndWait` started and followed ended without a result: its status became `FAILED`, `CANCELLED`, `TERMINATED` or `TIMED_OUT`, and the results route answered `409 run.failed` (see [run-lifecycle.md](./run-lifecycle.md#runandwait--run-and-wait-on-any-runner)). Its problem is the run's own, the `run_error` that answer nests, with the run named as its `pipeline_run_id` member, so the reader learns why the run failed and which run it was; when the answer nests no problem document, it is the `run.failed` problem as received, its `pipeline_run_id` filled the same way. It adds `runId` and `runStatus`, the status the run ended with. The run has ended, so nothing is to be repeated by itself.
+
+Every other failure once `runAndWait` has started a run is a plain `ProblemError` of `client.follow_failed` naming the run, with the original error as its `cause`: a wait past its time limit, reads that kept failing for two minutes, a refusal of a read that will not pass, and a completed run whose output could not be read or whose working memory was not found. Its message says whether the run had ended and where to read it, and never repeats the failed read's next step.
+
 ### `MalformedBlobsAnswerError`
 
 A runner's success answer to `POST /v1/blobs/missing` is not shaped as the protocol says: its body is not JSON, it has no `missing` list, or an entry of that list is not a missing blob (a `sha256` of 64 lowercase hexadecimal digits, a non-negative integer `size`, and an `upload` object with a method, a URL and string headers). It is a `ProblemError` of `client.response_unreadable` naming the answer's status, as any success that is not its route's result is. Nothing was uploaded and no request carrying the tree was sent. Raised by `MthdsApiClient` (`src/runners/api/client.ts`) when it sends a tree by hash, and by its `findMissingBlobs`. It adds `index`, the position of the faulty entry in `missing` (`undefined` when the answer as a whole is malformed), and `sha256`, the faulty entry's SHA-256 when it carries a well-formed one. Its message names the entry and what is wrong with it, never its upload URL.
@@ -98,7 +106,7 @@ No answer came back. It adds `apiUrl` and `networkCode`, the transport's own cod
 
 ## How the client reads an answer
 
-`MthdsApiClient` reads every answer of every route (`execute`, `start`, `validate`, `models`, `version`, `pipeIo`, `health`) by the same rules, which the shared reading cases pin (`tests/fixtures/problem-reading-cases.json`, a byte-for-byte copy of the Python client's file, run by `tests/unit/problems/reading-cases.test.ts`):
+`MthdsApiClient` reads every answer of every route (`execute`, `start`, `validate`, `models`, `version`, `pipeIo`, `health`, and the run status and results routes `runAndWait` follows) by the same rules, which the shared reading cases pin (`tests/fixtures/problem-reading-cases.json`, a byte-for-byte copy of the Python client's file, run by `tests/unit/problems/reading-cases.test.ts`):
 
 | The answer | Reads as |
 |---|---|

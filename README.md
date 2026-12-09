@@ -194,15 +194,15 @@ const client = new MthdsApiClient({
   apiKey: "your-api-key",
 });
 
-const result = await client.execute({
-  pipe_code: "my-pipeline",
-  inputs: {
-    topic: "quantum computing",
-  },
-});
+const result = await client.runAndWait(
+  { pipe_code: "my-pipeline", inputs: { topic: "quantum computing" } },
+  { onStarted: (runId) => console.log(`Run ${runId} started.`) },
+);
 
 console.log(result.pipe_output);
 ```
+
+`runAndWait` works on any runner: the Pipelex Hosted API declines the blocking `execute`, so there it starts the run with `POST /v1/start` and follows it through `GET /v1/runs/{id}/status` and `/results`, and on any other runner it calls the blocking `execute`. See [docs/run-lifecycle.md](docs/run-lifecycle.md#runandwait--run-and-wait-on-any-runner).
 
 The base URL is the host only — every endpoint composes as `{baseUrl}/v1/{endpoint}` (e.g. `https://api.pipelex.com/v1/execute`); `/health` resolves to the origin root.
 
@@ -217,9 +217,9 @@ const client = new MthdsApiClient({
 });
 ```
 
-Use `execute` (blocking) or `start` (completion delivery is implementation-defined — see your runner's API documentation). The durable run-lifecycle (poll a run by id) is not part of this client — it lives in the Pipelex runtime SDK (`@pipelex/sdk`).
+Use `runAndWait`, `execute` (blocking) or `start` (completion delivery is implementation-defined — see your runner's API documentation). Beyond the runs `runAndWait` follows itself, the durable run-lifecycle (reading any run by id, its progress, resuming a wait) is not part of this client — it lives in the Pipelex runtime SDK (`@pipelex/sdk`).
 
-> Note: the bare-runner blocking path returns the runner's native `pipe_output`, whereas the Pipelex Hosted API durable path returns `main_stuff` + `graph_spec`. Cross-shape normalization is a v1 TODO.
+> Note: `runAndWait` returns the shape `execute` returns on both paths: on the hosted path, the results' `working_memory` is `pipe_output.working_memory` and the other artifacts (`main_stuff`, `graph_spec`, …) ride the result's top level.
 
 ### Identifying your application
 
@@ -251,12 +251,13 @@ const client = new MthdsApiClient();
 
 ### Methods
 
-The client implements the MTHDS Protocol plus the Pipelex API's pipe I/O extension. (The durable run-lifecycle — poll a run by id — lives in `@pipelex/sdk`, not here.)
+The client implements the MTHDS Protocol plus the Pipelex API's pipe I/O extension, and `runAndWait`, which follows the runs it starts on the hosted API. (The durable run-lifecycle as a surface of its own — read any run by id — lives in `@pipelex/sdk`, not here.)
 
 | Method | Route | Description |
 |--------|-------|-------------|
 | `execute(options)` | `POST /v1/execute` | Execute a method and wait for the result — returns a `RunResultExecute` (throws `RunStillRunningError` on the protocol's optional 202 degrade) |
 | `start(options)` | `POST /v1/start` | Start a method asynchronously — returns a `RunResultStart` with the authoritative `pipeline_run_id` |
+| `runAndWait(options, wait?)` | `POST /v1/start` + `GET /v1/runs/{id}/status` and `/results` on the Pipelex Hosted API, `POST /v1/execute` elsewhere | Run a method and wait for its result on any runner — returns a `RunResultExecute`; a run that ends without a result throws `RunFailedError` with the run's own problem, a wait that gives up throws `client.follow_failed` naming the run |
 | `validate(source, allowSignatures?, render?)` | `POST /v1/validate` | Parse, validate, and dry-run a method's tree, given as `{ files }` or `{ tree }` — returns the protocol's `ValidationResult` discriminated on `is_valid`; an invalid method is a produced verdict (`is_valid: false` with its faults in `errors`, each a problem item naming its file by tree path in `location.file`), not a throw. Only a no-verdict non-2xx (malformed request, auth, server fault) throws `ApiResponseError` |
 | `models(category?)` | `GET /v1/models` | The model deck the runner routes to |
 | `pipeIo(request)` | `POST /v1/pipe-io` | A method's pipe I/O contracts, input form and output form in one call, with no dry run (a Pipelex API extension) — returns a `PipeIOResponse` discriminated on `is_valid`. The method is its tree, given as `{ tree }` or `{ files }` and sent as `validate` sends it, a `method_ref` address or a hosted `method_id`; a refused pipe selection is a `422` whose problem's code is one of `PIPE_SELECTION_CODES`. See [docs/pipe-io.md](docs/pipe-io.md) |
@@ -287,7 +288,7 @@ try {
 }
 ```
 
-An answer of the runtime is read as the problem it carries (`ApiResponseError`), or, when its body is none, as the one core code of its status or `client.response_unreadable`; a `202` on `execute` is `client.follow_failed` (`RunStillRunningError`); no answer at all is `client.unreachable`, `client.timeout` or, after a request that creates a run left, `client.outcome_unknown` (`ApiTransportError`). See [docs/errors.md](docs/errors.md).
+An answer of the runtime is read as the problem it carries (`ApiResponseError`), or, when its body is none, as the one core code of its status or `client.response_unreadable`; a `202` on `execute` is `client.follow_failed` (`RunStillRunningError`); a run `runAndWait` followed that ended without a result is `RunFailedError`, carrying the run's own problem; no answer at all is `client.unreachable`, `client.timeout` or, after a request that creates a run left, `client.outcome_unknown` (`ApiTransportError`). See [docs/errors.md](docs/errors.md).
 
 ### Run options
 

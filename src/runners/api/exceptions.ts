@@ -8,6 +8,8 @@
  *   is not one (`client.response_unreadable`, or the one core code of its status);
  * - `RunStillRunningError`: a blocking execute was accepted asynchronously (`202`), so the run
  *   started and the client does not follow it (`client.follow_failed`);
+ * - `RunFailedError`: a run `runAndWait` started and followed ended without a result, carrying the
+ *   run's own problem;
  * - `ApiTransportError`: no answer came back: the runtime could not be reached
  *   (`client.unreachable`), the call ran out of time (`client.timeout`), or a request that creates
  *   a run left and its outcome is unknown (`client.outcome_unknown`);
@@ -193,6 +195,26 @@ export class RunStillRunningError extends ApiResponseError {
     this.runId = facts.runId;
     this.retryAfterSeconds = facts.retryAfterSeconds;
     this.location = facts.location;
+  }
+}
+
+/**
+ * A run `MthdsApiClient.runAndWait` started and followed that ended without a result: failed,
+ * cancelled, terminated or timed out. Its problem is the run's own, the `run_error` the runtime's
+ * `409 run.failed` answer nests, with the run named as its `pipeline_run_id` member, so a reader
+ * learns why the run failed rather than only that it did; when that answer nests no problem
+ * document, it is the `run.failed` problem as received. Nothing is repeated: the run has ended.
+ */
+export class RunFailedError extends ProblemError {
+  public readonly runId: string;
+  /** The status the run ended with, such as `FAILED` or `CANCELLED`. */
+  public readonly runStatus: string;
+
+  constructor(problem: Problem, facts: { runId: string; runStatus: string }) {
+    super(problem);
+    this.name = "RunFailedError";
+    this.runId = facts.runId;
+    this.runStatus = facts.runStatus;
   }
 }
 

@@ -29,7 +29,12 @@ import {
 } from "./exceptions.js";
 import type { ApiAnswerFacts } from "./exceptions.js";
 import { PipelineRequestError } from "../../protocol/exceptions.js";
-import { ProblemError, argumentInvalid, problemError } from "../../problems/errors.js";
+import {
+  ProblemError,
+  argumentInvalid,
+  problemError,
+  problemSentence,
+} from "../../problems/errors.js";
 import { buildProblem } from "../../problems/build.js";
 import {
   isObject,
@@ -148,14 +153,22 @@ const HOSTED_IMPLEMENTATION = "pipelex-hosted";
 const SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution";
 /** How often `runAndWait` reads a started run's status, unless the runtime asks for longer. */
 const RUN_POLL_INTERVAL_MS = 2_000;
-/** The longest a runtime's `Retry-After` may hold the next status read back. */
+/** The longest a runtime's `Retry-After` may hold the next read of a run back. */
 const RUN_POLL_MAX_INTERVAL_MS = 30_000;
 /**
- * How many status reads in a row may get no answer, or a gateway's or a degraded runtime's
- * `502`, `503` or `504`, before `runAndWait` stops following the run: a status read creates
- * nothing, so a brief outage is waited out, a lasting one is reported.
+ * How long the reads of a followed run may keep failing in a row, each with a fault that may pass
+ * (no answer, a `429`, a `502`, `503` or `504`, a problem whose `retry` is `yes`, or a signed link
+ * that could not be downloaded), before `runAndWait` stops following it. A read creates nothing, so
+ * an outage or a rate limit is waited out, at the pace the runtime's `Retry-After` asks for, and a
+ * lasting one is reported. Measured in time rather than in tries, so a slow `Retry-After` still
+ * gets several reads.
  */
-const MAX_CONSECUTIVE_POLL_FAILURES = 3;
+const FOLLOW_FAILURE_WINDOW_MS = 120_000;
+/**
+ * How many times a completed run's results are read again when they hold no working memory, a
+ * read caught while the runtime was still writing them, before the output is reported missing.
+ */
+const MAX_INCOMPLETE_READS = 3;
 /** The statuses of a run that will not change again; only `COMPLETED` has a result. */
 const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
   "COMPLETED",
@@ -187,10 +200,29 @@ export interface RunAndWaitOptions {
   timeoutMs?: number;
 }
 
-/** What one read of a run's results found: still going, or the finished run's result. */
+/**
+ * What one read of a run's results found: still going, the finished run's result, or a completed
+ * run whose results hold no working memory yet.
+ */
 type RunResultsReading =
   | { state: "running" }
-  | { state: "completed"; result: DictRunResultExecute; complete: boolean };
+  | { state: "completed"; result: DictRunResultExecute }
+  | { state: "incomplete" };
+
+/**
+ * A result artifact handed back by a signed link that could not be downloaded. The next results
+ * read signs a fresh link, so a follow waits it out as it waits out a read that failed. The link,
+ * a bearer capability, is never quoted: only its host.
+ */
+class ArtifactLinkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ArtifactLinkError";
+  }
+}
+
+/** The `Retry-After` of the answer a refused read of a run came on, in seconds, by error. */
+const READ_RETRY_AFTER = new WeakMap<object, number>();
 
 /**
  * How long a runner's handshake is trusted before the client asks again. A runner's
@@ -624,9 +656,11 @@ export class MthdsApiClient implements Runner {
    *
    * A start declined with a `501` `runtime.unsupported` naming `asynchronous execution`, as an open
    * runner on direct orchestration answers, is thrown as it is. A run that ends without a result
-   * throws `RunFailedError` carrying the run's own problem. A wait that outlasts `wait.timeoutMs`,
-   * or whose status reads keep getting no answer, throws `client.follow_failed` naming the run,
-   * which keeps going on the runtime. A handshake that got no answer is thrown and no run is sent;
+   * throws `RunFailedError` carrying the run's own problem. Once the run is started, every other
+   * failure throws `client.follow_failed` naming the run, its cause the original error: a wait that
+   * outlasts `wait.timeoutMs`, reads that kept failing for `FOLLOW_FAILURE_WINDOW_MS`, a refusal
+   * that will not pass, and a completed run whose output cannot be read. A run is never started a
+   * second time. A handshake that got no answer is thrown and no run is sent;
    * one that answered no usable version reads as a runner that is not the hosted API.
    */
   async runAndWait(
@@ -672,61 +706,92 @@ export class MthdsApiClient implements Runner {
   }
 
   /**
-   * Read a started run's status until it ends, then its results. A status read that gets no
-   * answer, or a `502`, `503` or `504`, is waited out up to `MAX_CONSECUTIVE_POLL_FAILURES` times
-   * in a row; any other refusal is thrown as it is. A completed run whose working memory the read
-   * found not written yet, a read caught mid-write, is read again as many times before its result
-   * is returned as it stands.
+   * Read a started run's status until it ends, then its results, until they are read. Once a
+   * terminal status is seen, only the results are read, so a status read can no longer hide a
+   * results read that keeps failing. A failed read whose fault may pass (`waitableFailure`) is
+   * waited out at the pace its answer's `Retry-After` asks for, capped at
+   * `RUN_POLL_MAX_INTERVAL_MS`, for up to `FOLLOW_FAILURE_WINDOW_MS` in a row; any other failure,
+   * and one that outlasts that window or the wait's deadline, throws `client.follow_failed` naming
+   * the run (`stoppedFollowing`). A completed run whose results hold no working memory is read
+   * again up to `MAX_INCOMPLETE_READS` times before it is reported missing.
    */
   private async followRun(runId: string, wait: RunAndWaitOptions): Promise<DictRunResultExecute> {
     const intervalMs = wait.pollIntervalMs ?? RUN_POLL_INTERVAL_MS;
     const timeoutMs = wait.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
     const deadline = Date.now() + timeoutMs;
+    const paceOf = (retryAfterMs: number): number =>
+      Math.max(intervalMs, Math.min(retryAfterMs, RUN_POLL_MAX_INTERVAL_MS));
     let lastStatus: string | undefined;
-    let failures = 0;
+    // The terminal status, once a status read found one.
+    let ended: string | undefined;
+    let failingSince: number | undefined;
+    let lastFailure: unknown;
     let incompleteReads = 0;
     for (;;) {
-      let retryAfterMs = 0;
+      let pauseMs = intervalMs;
       try {
-        const read = await this.readRunStatus(runId);
-        failures = 0;
-        retryAfterMs = read.retryAfterMs;
-        if (read.status !== lastStatus) {
-          lastStatus = read.status;
-          wait.onStatus?.(read.status);
+        if (ended === undefined) {
+          const read = await this.readRunStatus(runId);
+          failingSince = undefined;
+          pauseMs = paceOf(read.retryAfterMs);
+          if (read.status !== lastStatus) {
+            lastStatus = read.status;
+            wait.onStatus?.(read.status);
+          }
+          if (TERMINAL_RUN_STATUSES.has(read.status)) ended = read.status;
         }
-        if (TERMINAL_RUN_STATUSES.has(read.status)) {
-          const results = await this.readRunResults(runId, read.status);
-          if (results.state === "completed") {
-            if (results.complete || incompleteReads >= MAX_CONSECUTIVE_POLL_FAILURES) {
-              return results.result;
+        if (ended !== undefined) {
+          const results = await this.readRunResults(runId, ended);
+          failingSince = undefined;
+          lastFailure = undefined;
+          if (results.state === "completed") return results.result;
+          if (results.state === "incomplete") {
+            if (incompleteReads >= MAX_INCOMPLETE_READS) {
+              throw followFailed(
+                runId,
+                `Run ${runId} completed, but its working memory was not found in its results, so ` +
+                  `it has no output to print. ${resultsAdvice(runId)}`,
+              );
             }
             incompleteReads += 1;
           }
         }
       } catch (err) {
-        if (!isPassingPollFailure(err)) throw err;
-        failures += 1;
-        if (failures >= MAX_CONSECUTIVE_POLL_FAILURES) {
-          throw followFailed(
-            runId,
-            `Stopped following run ${runId}: ${failures} reads of it in a row got no usable answer ` +
-              `(${(err as ProblemError).message}). The run keeps going on the runtime.`,
-            err,
-          );
+        if (err instanceof RunFailedError) throw err;
+        const retryAfterMs = waitableFailure(err);
+        if (retryAfterMs === undefined) throw stoppedFollowing(runId, ended, err);
+        failingSince ??= Date.now();
+        lastFailure = err;
+        if (Date.now() - failingSince >= FOLLOW_FAILURE_WINDOW_MS) {
+          throw stoppedFollowing(runId, ended, err, FOLLOW_FAILURE_WINDOW_MS / 1000);
         }
+        pauseMs = paceOf(retryAfterMs);
       }
       const remaining = deadline - Date.now();
       if (remaining <= 0) {
+        if (lastFailure !== undefined) throw stoppedFollowing(runId, ended, lastFailure);
         throw followFailed(
           runId,
-          `Stopped following run ${runId} after ${timeoutMs / 1000} seconds: it has not ended, ` +
-            `and it keeps going on the runtime.`,
+          ended === undefined
+            ? `Stopped following run ${runId} after ${timeoutMs / 1000} seconds: it has not ` +
+                `ended, and it may still be going on the runtime. ${statusAdvice(runId)}`
+            : `Run ${runId} ended with status ${ended}, but its results were not ready within ` +
+                `${timeoutMs / 1000} seconds. ${resultsAdvice(runId)}`,
         );
       }
-      const pause = Math.max(intervalMs, Math.min(retryAfterMs, RUN_POLL_MAX_INTERVAL_MS));
-      await sleep(Math.min(pause, remaining));
+      await sleep(Math.min(pauseMs, remaining));
     }
+  }
+
+  /**
+   * A refused read of a run, as `refusal` reads it, with the answer's `Retry-After` kept beside
+   * the error, so a follow that waits the refusal out waits as long as the runtime asked.
+   */
+  private refusedRead(route: Route, res: RawResponse): ApiResponseError {
+    const err = this.refusal(route, res);
+    const seconds = retryAfterSeconds(res.headers);
+    if (seconds !== undefined) READ_RETRY_AFTER.set(err, seconds);
+    return err;
   }
 
   /**
@@ -740,14 +805,15 @@ export class MthdsApiClient implements Runner {
       POLL_REQUEST_TIMEOUT_MS,
     );
     const res = await this.send(route);
+    if (res.status < 200 || res.status >= 300) throw this.refusedRead(route, res);
     const run = this.readResult<{ status: string }>(route, res, isRunStatusRead);
     return { status: run.status, retryAfterMs: (retryAfterSeconds(res.headers) ?? 0) * 1000 };
   }
 
   /**
-   * A run's results — `GET /v1/runs/{id}/results`, a hosted run route. A `202`, a `503` and a
+   * A run's results — `GET /v1/runs/{id}/results`, a hosted run route. A `202` and a
    * `409 run.not_finished` read as a run still going; a `409 run.failed` throws `RunFailedError`;
-   * a `200` is the result.
+   * a `200` is the result; any other answer, a `503` included, is a refused read.
    */
   private async readRunResults(runId: string, runStatus: string): Promise<RunResultsReading> {
     const route = this.route(
@@ -756,12 +822,13 @@ export class MthdsApiClient implements Runner {
       POLL_REQUEST_TIMEOUT_MS,
     );
     const res = await this.send(route);
-    if (res.status === 202 || res.status === 503) return { state: "running" };
+    if (res.status === 202) return { state: "running" };
     if (res.status === 409) {
       const problem = readProblemBody(res.body);
       if (problem?.code === RUN_NOT_FINISHED_CODE) return { state: "running" };
       if (problem?.code === RUN_FAILED_CODE) throw runFailedError(runId, runStatus, problem);
     }
+    if (res.status < 200 || res.status >= 300) throw this.refusedRead(route, res);
     const body = this.readResult<Record<string, unknown>>(route, res, isObject);
     return this.completedRunResult(runId, body);
   }
@@ -771,7 +838,7 @@ export class MthdsApiClient implements Runner {
    * beside the run's id, and every other artifact of the results, the main stuff, the graph and
    * the usage among them, as the result's extension fields. A working memory the read handed back
    * by reference, because inline it would have taken the body past the gateway's limit, is fetched
-   * from its signed link. `complete` is false when the read found no working memory at all.
+   * from its signed link. A read that found no working memory at all is `incomplete`.
    */
   private async completedRunResult(
     runId: string,
@@ -787,6 +854,7 @@ export class MthdsApiClient implements Runner {
       workingMemory = await this.fetchArtifactLink(runId, "working memory", memoryLink.url);
       delete links!.working_memory;
     }
+    if (workingMemory === null) return { state: "incomplete" };
     const result: DictRunResultExecute = {
       ...artifacts,
       ...(links !== undefined && Object.keys(links).length > 0 ? { artifact_links: links } : {}),
@@ -796,29 +864,26 @@ export class MthdsApiClient implements Runner {
         pipeline_run_id: runId,
       },
     };
-    return { state: "completed", result, complete: workingMemory !== null };
+    return { state: "completed", result };
   }
 
   /**
    * One result artifact fetched from the signed link a results read handed back: a plain `GET`
    * with no credential, since the link authorizes itself and points at an object store rather than
-   * the API. No error quotes the link, a bearer capability; only its host.
+   * the API. Every fault throws `ArtifactLinkError`, which a follow waits out, since the next
+   * results read signs a fresh link. No error quotes the link, a bearer capability; only its host.
    */
   private async fetchArtifactLink(runId: string, artifact: string, url: string): Promise<unknown> {
     let host: string;
     try {
       host = new URL(url).host;
     } catch {
-      throw followFailed(
-        runId,
-        `Run ${runId} completed, but the link to its ${artifact} is not a URL.`,
-      );
+      throw new ArtifactLinkError(`the link to run ${runId}'s ${artifact} is not a URL`);
     }
-    const failed = (why: string): ProblemError =>
-      followFailed(
-        runId,
-        `Run ${runId} completed, but its ${artifact}, handed back by reference, could not be ` +
-          `downloaded from ${host} (${why}). Read the run's results again.`,
+    const failed = (why: string): ArtifactLinkError =>
+      new ArtifactLinkError(
+        `run ${runId}'s ${artifact}, handed back by a signed link, could not be downloaded ` +
+          `from ${host} (${why})`,
       );
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), BLOB_UPLOAD_TIMEOUT_MS);
@@ -1325,12 +1390,73 @@ function declinesCapability(err: unknown, capability: string): boolean {
 }
 
 /**
- * Whether a failed read of a run is one a follow waits out: no answer at all, or a gateway's or a
- * degraded runtime's `502`, `503` or `504`. A read creates nothing, so reading again is safe.
+ * The pause in milliseconds a failed read of a run asks for, when it is one a follow waits out, or
+ * `undefined` when it is not. A read creates nothing, so reading again is safe whenever the fault
+ * may pass: no answer at all, a rate limit (`429`), a gateway's or a degraded runtime's `502`,
+ * `503` or `504`, any problem whose `retry` is `yes`, and a signed link that could not be
+ * downloaded. The pause is the answer's `Retry-After`, else the problem's `retry_after`, else none.
  */
-function isPassingPollFailure(err: unknown): boolean {
-  if (err instanceof ApiTransportError) return true;
-  return err instanceof ApiResponseError && [502, 503, 504].includes(err.status);
+function waitableFailure(err: unknown): number | undefined {
+  if (err instanceof ApiTransportError || err instanceof ArtifactLinkError) return 0;
+  if (!(err instanceof ApiResponseError)) return undefined;
+  if (![429, 502, 503, 504].includes(err.status) && err.retry !== "yes") return undefined;
+  const seconds = READ_RETRY_AFTER.get(err) ?? err.retryAfter ?? 0;
+  return seconds * 1000;
+}
+
+/** What a reader does about a run whose output the client could not read. */
+function resultsAdvice(runId: string): string {
+  return (
+    `Its results stay on the runtime under that id: read them from ` +
+    `GET /v1/runs/${runId}/results rather than run the method again.`
+  );
+}
+
+/** What a reader does about a run the client stopped following before it ended. */
+function statusAdvice(runId: string): string {
+  return (
+    `Read GET /v1/runs/${runId}/status to see where it stands, and its results once it has ` +
+    `ended, rather than run the method again.`
+  );
+}
+
+/**
+ * The error of a follow that stopped on `err`: `client.follow_failed` naming the run, its message
+ * saying whether the run had ended and what to do, `err` its cause. The sentence quoted from `err`
+ * is its problem's sentence alone, never its next step, since the next step of a refused read, such
+ * as a rate limit's "send the request again", would invite starting the run a second time. An
+ * error that already is `client.follow_failed` is returned as it is.
+ */
+function stoppedFollowing(
+  runId: string,
+  ended: string | undefined,
+  err: unknown,
+  windowSeconds?: number,
+): ProblemError {
+  if (err instanceof ProblemError && err.code === "client.follow_failed") return err;
+  const said =
+    err instanceof ProblemError
+      ? problemSentence(err.problem)
+      : err instanceof Error
+        ? err.message
+        : String(err);
+  const why =
+    windowSeconds === undefined
+      ? said
+      : `reads of it kept failing for ${windowSeconds} seconds, the last with: ${said}`;
+  let message: string;
+  if (ended === "COMPLETED") {
+    message = `Run ${runId} completed, but its output could not be read: ${why}. ${resultsAdvice(runId)}`;
+  } else if (ended !== undefined) {
+    message =
+      `Run ${runId} ended with status ${ended}, but why could not be read: ${why}. ` +
+      `Read GET /v1/runs/${runId}/status for its problem rather than run the method again.`;
+  } else {
+    message =
+      `Stopped following run ${runId}: ${why}. The run may still be going on the runtime. ` +
+      statusAdvice(runId);
+  }
+  return followFailed(runId, message, err);
 }
 
 /** `client.follow_failed` naming the run, as its parameter and as the problem's member. */

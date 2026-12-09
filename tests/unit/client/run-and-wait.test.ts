@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MthdsApiClient } from "../../../src/runners/api/client.js";
 import {
   ApiResponseError,
@@ -260,33 +260,6 @@ describe("MthdsApiClient.runAndWait on the Pipelex Hosted API", () => {
     expect(result.pipe_output.working_memory).toEqual(WORKING_MEMORY);
   });
 
-  it("stops following, naming the run, when its status reads keep getting no answer", async () => {
-    routeFetch({
-      "GET /v1/version": [() => versionOf("pipelex-hosted")],
-      "POST /v1/start": [() => jsonResponse(202, { pipeline_run_id: RUN_ID })],
-      [`GET /v1/runs/${RUN_ID}/status`]: [
-        () => {
-          const err = new TypeError("fetch failed") as TypeError & { cause?: unknown };
-          err.cause = { code: "ECONNRESET" };
-          throw err;
-        },
-      ],
-    });
-
-    const err = await makeClient()
-      .runAndWait({ pipe_code: "hello" }, fast)
-      .then(
-        () => expect.fail("expected the call to throw"),
-        (e: unknown) => e,
-      );
-
-    expect(err).toBeInstanceOf(ProblemError);
-    const e = err as ProblemError;
-    expect(e.code).toBe("client.follow_failed");
-    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
-    expect(e.message).toContain("keeps going on the runtime");
-  });
-
   it("stops following, naming the run, once the wait outlasts its time limit", async () => {
     routeFetch({
       "GET /v1/version": [() => versionOf("pipelex-hosted")],
@@ -455,5 +428,257 @@ describe("MthdsApiClient.runAndWait on any other runner", () => {
 
     await expect(makeClient().runAndWait({}, fast)).rejects.toBeInstanceOf(ProblemError);
     expect(calls).toEqual([]);
+  });
+});
+
+describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
+  // The waits below are seconds long, so the clock is faked and advanced by hand.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  const STATUS = `GET /v1/runs/${RUN_ID}/status`;
+  const RESULTS_ROUTE = `GET /v1/runs/${RUN_ID}/results`;
+
+  function startedOnHosted(extra: Record<string, Handler[]>): { calls: string[]; at: number[] } {
+    const at: number[] = [];
+    const routes: Record<string, Handler[]> = {
+      "GET /v1/version": [() => versionOf("pipelex-hosted")],
+      "POST /v1/start": [() => jsonResponse(202, { pipeline_run_id: RUN_ID })],
+      ...extra,
+    };
+    // Record when each read of the run was made, on the faked clock.
+    for (const key of [STATUS, RESULTS_ROUTE]) {
+      const handlers = routes[key];
+      if (handlers === undefined) continue;
+      routes[key] = handlers.map((handler) => (init: RequestInit | undefined) => {
+        at.push(Date.now());
+        return handler(init);
+      });
+    }
+    const { calls } = routeFetch(routes);
+    return { calls, at };
+  }
+
+  /** The call's outcome, once the faked clock has run `ms` milliseconds. */
+  async function settle<T>(call: Promise<T>, ms: number): Promise<T | unknown> {
+    const outcome = call.then(
+      (value) => value,
+      (err: unknown) => err,
+    );
+    await vi.advanceTimersByTimeAsync(ms);
+    return outcome;
+  }
+
+  const rateLimited = (): Response =>
+    new Response(
+      JSON.stringify(
+        buildProblem("account.rate_limited", { limit: 600, window: 60 }, { status: 429 }),
+      ),
+      {
+        status: 429,
+        headers: { "Content-Type": "application/problem+json", "Retry-After": "7" },
+      },
+    );
+  const unavailable = (retryAfter: string): Response =>
+    new Response(JSON.stringify(buildProblem("runtime.unavailable", {}, { status: 503 })), {
+      status: 503,
+      headers: { "Content-Type": "application/problem+json", "Retry-After": retryAfter },
+    });
+
+  it("waits out a rate limit on a status read, at the pace its Retry-After asks for (M1)", async () => {
+    const { at } = startedOnHosted({
+      [STATUS]: [rateLimited, () => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],
+    });
+
+    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+
+    expect((result as { pipe_output: unknown }).pipe_output).toEqual({
+      working_memory: WORKING_MEMORY,
+      pipeline_run_id: RUN_ID,
+    });
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(7_000);
+  });
+
+  it("waits out a rate limit on a results read too (M1)", async () => {
+    startedOnHosted({
+      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [rateLimited, () => jsonResponse(200, RESULTS)],
+    });
+
+    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+
+    expect((result as { pipeline_run_id: string }).pipeline_run_id).toBe(RUN_ID);
+  });
+
+  it("names the run, never inviting a second run, when a rate limit outlasts the wait (M1)", async () => {
+    startedOnHosted({ [STATUS]: [rateLimited] });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 600_000);
+
+    expect(err).toBeInstanceOf(ProblemError);
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
+    expect(e.cause).toBeInstanceOf(ApiResponseError);
+    expect((e.cause as ApiResponseError).code).toBe("account.rate_limited");
+    expect(e.message).toContain(RUN_ID);
+    expect(e.message).not.toContain("send the request again");
+  });
+
+  it("wraps a refusal that will not pass, after the start, in client.follow_failed naming the run (M1)", async () => {
+    startedOnHosted({
+      [STATUS]: [
+        () => problemResponse(401, buildProblem("auth.invalid_credential", {}, { status: 401 })),
+      ],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 1_000);
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
+    expect((e.cause as ApiResponseError).status).toBe(401);
+  });
+
+  it("stops reading a completed run's results that keep failing, saying it completed (M2)", async () => {
+    const { calls, at } = startedOnHosted({
+      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [() => unavailable("1")],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 600_000);
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
+    expect(e.message).toContain(`Run ${RUN_ID} completed, but its output could not be read`);
+    expect(e.message).not.toContain("has not ended");
+    // The status is read once: the run had ended, so only its results are read again.
+    expect(calls.filter((call) => call === STATUS)).toHaveLength(1);
+    // Bounded by the failure window, not by the twenty-minute wait.
+    const span = at[at.length - 1]! - at[0]!;
+    expect(span).toBeGreaterThanOrEqual(120_000);
+    expect(span).toBeLessThan(10 * 60_000);
+  });
+
+  it("honours a failed read's Retry-After and keeps reading for the failure window (M3)", async () => {
+    const { at } = startedOnHosted({
+      [STATUS]: [
+        () => unavailable("20"),
+        () => unavailable("20"),
+        () => unavailable("20"),
+        () => jsonResponse(200, { status: "COMPLETED" }),
+      ],
+      [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],
+    });
+
+    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 120_000);
+
+    expect((result as { pipeline_run_id: string }).pipeline_run_id).toBe(RUN_ID);
+    // Three refusals, each followed by the twenty seconds it asked for, rather than two seconds.
+    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(20_000);
+    expect(at[2]! - at[1]!).toBeGreaterThanOrEqual(20_000);
+    expect(at[3]! - at[2]!).toBeGreaterThanOrEqual(20_000);
+  });
+
+  it("gives up on reads that keep getting no answer once the failure window has passed (M3)", async () => {
+    const { at } = startedOnHosted({
+      [STATUS]: [
+        () => {
+          const err = new TypeError("fetch failed") as TypeError & { cause?: unknown };
+          err.cause = { code: "ECONNRESET" };
+          throw err;
+        },
+      ],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 600_000);
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
+    expect(e.message).toContain("may still be going on the runtime");
+    expect(e.cause).toBeInstanceOf(ApiTransportError);
+    expect(at[at.length - 1]! - at[0]!).toBeGreaterThanOrEqual(120_000);
+  });
+
+  it("reads the results again when the signed link fails, and downloads the fresh link (M4)", async () => {
+    const results = (n: number): Response =>
+      jsonResponse(200, {
+        ...RESULTS,
+        working_memory: null,
+        artifact_links: {
+          working_memory: {
+            url: `https://bucket.example.com/wm-${n}.json?X-Amz-Signature=s`,
+            expires_at: "2026-12-09T12:00:00Z",
+          },
+        },
+      });
+    startedOnHosted({
+      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [() => results(1), () => results(2)],
+      "GET /wm-1.json": [() => new Response("upstream error", { status: 503 })],
+      "GET /wm-2.json": [() => jsonResponse(200, WORKING_MEMORY)],
+    });
+
+    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+
+    expect(
+      (result as { pipe_output: { working_memory: unknown } }).pipe_output.working_memory,
+    ).toEqual(WORKING_MEMORY);
+  });
+
+  it("names the run and the route to read its results once the signed link keeps failing (M4)", async () => {
+    startedOnHosted({
+      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [
+        () =>
+          jsonResponse(200, {
+            ...RESULTS,
+            working_memory: null,
+            artifact_links: {
+              working_memory: {
+                url: "https://bucket.example.com/wm.json?X-Amz-Signature=secret",
+                expires_at: "2026-12-09T12:00:00Z",
+              },
+            },
+          }),
+      ],
+      "GET /wm.json": [
+        () => {
+          throw new TypeError("fetch failed");
+        },
+      ],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 600_000);
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.message).toContain(`Run ${RUN_ID} completed, but its output could not be read`);
+    expect(e.message).toContain(`GET /v1/runs/${RUN_ID}/results`);
+    expect(e.message).not.toContain("secret");
+  });
+
+  it("throws client.follow_failed naming the run when its working memory is never found (M5)", async () => {
+    const { calls } = startedOnHosted({
+      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
+      [RESULTS_ROUTE]: [() => jsonResponse(200, { ...RESULTS, working_memory: null })],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+
+    const e = err as ProblemError;
+    expect(e).toBeInstanceOf(ProblemError);
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
+    expect(e.message).toContain("working memory was not found");
+    // Read once, then again a few times in case the read caught the runtime mid-write.
+    expect(calls.filter((call) => call === RESULTS_ROUTE).length).toBeGreaterThan(1);
   });
 });

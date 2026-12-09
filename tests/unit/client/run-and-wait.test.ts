@@ -565,6 +565,24 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
     expect(e.cause).toBeUndefined();
   });
 
+  it("waits out a gateway's bare 429, which carries no problem, then follows the run to its end (V5)", async () => {
+    const { calls } = startedOnHosted({
+      [STATUS]: [
+        () => jsonResponse(429, { message: "Too Many Requests" }),
+        () => jsonResponse(200, { status: "COMPLETED" }),
+      ],
+      [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],
+    });
+
+    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+
+    expect((result as { pipe_output: unknown }).pipe_output).toEqual({
+      working_memory: WORKING_MEMORY,
+      pipeline_run_id: RUN_ID,
+    });
+    expect(calls.filter((call) => call === STATUS)).toHaveLength(2);
+  });
+
   it("does not wait out a used-up quota, which a repeat cannot pass (N7)", async () => {
     const { calls } = startedOnHosted({
       [STATUS]: [

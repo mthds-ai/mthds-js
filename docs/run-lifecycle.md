@@ -68,7 +68,7 @@ const { pipeline_run_id } = await client.start({
 `runAndWait(options, wait?)` takes the options `execute` takes and returns what `execute` returns, whichever runner answers. It reads the `GET /v1/version` handshake, kept five minutes as the tree sending keeps it, and chooses by its `implementation`:
 
 - **`pipelex-hosted`**: `POST /v1/start`, then `GET /v1/runs/{id}/status` every two seconds (`wait.pollIntervalMs`), or as long as the answer's `Retry-After` asks up to 30 seconds, until the run's status is terminal, then `GET /v1/runs/{id}/results`. `wait.onStarted` is called with the run's id as soon as the start is acknowledged, and `wait.onStatus` with each new status. The blocking execute is never tried.
-- **Anything else**, a bare `pipelex-api`, another implementation, none, or a handshake that answered no usable version: the blocking `execute`. When it is declined with a `501` `runtime.unsupported` naming `synchronous execution`, that call starts and follows the run as above. A handshake that got no answer at all is thrown, and no run is sent.
+- **Anything else**, a bare `pipelex-api`, another implementation, none, or a handshake that answered no usable version: the blocking `execute`. When it is declined with a `501` `runtime.unsupported` naming `synchronous execution`, that call starts and follows the run as above; in practice that is a hosted API whose handshake gave no usable answer, since a runner that names itself `pipelex-hosted` is never sent `execute`. A handshake that got no answer at all is thrown, and no run is sent.
 
 ```mermaid
 sequenceDiagram

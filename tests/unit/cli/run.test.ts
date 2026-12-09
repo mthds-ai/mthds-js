@@ -35,6 +35,7 @@ import type { Runner } from "../../../src/runners/types.js";
 import { RunFailedError } from "../../../src/runners/api/exceptions.js";
 import { ProblemError } from "../../../src/problems/errors.js";
 import { buildProblem } from "../../../src/problems/build.js";
+import { outcomeNotes, resetOutcomeNotes } from "../../../src/usage-stats/outcome.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "mthds-run-test-"));
 const BUNDLE_PATH = join(tmp, "hello.mthds");
@@ -212,6 +213,115 @@ describe("mthds run pipe on the API runner", () => {
     expect(message).toContain(problem.detail);
     expect(message).toContain("Run: run-7");
     expect(message).toContain("provider.failed");
+  });
+
+  /** The cancel key as `readline.emitKeypressEvents` reports it on a raw-mode stdin. */
+  const CTRL_C = ["\x03", { name: "c", ctrl: true, sequence: "\x03" }] as const;
+
+  it("answers SIGTERM and a cancel key only while it waits, removing both afterwards (V1, V6)", async () => {
+    useRunner("api");
+    const before = {
+      sigterm: process.listenerCount("SIGTERM"),
+      keypress: process.stdin.listenerCount("keypress"),
+    };
+    const during = { sigterm: 0, keypress: 0 };
+    runAndWait.mockImplementation(async () => {
+      during.sigterm = process.listenerCount("SIGTERM");
+      during.keypress = process.stdin.listenerCount("keypress");
+      return { pipeline_run_id: "run-7", pipe_output: OUTPUT };
+    });
+
+    await runPipe("hello", {});
+
+    expect(during).toEqual({ sigterm: before.sigterm + 1, keypress: before.keypress + 1 });
+    expect(process.listenerCount("SIGTERM")).toBe(before.sigterm);
+    expect(process.stdin.listenerCount("keypress")).toBe(before.keypress);
+  });
+
+  it("removes both when the wait fails too (V1, V6)", async () => {
+    useRunner("api");
+    const before = {
+      sigterm: process.listenerCount("SIGTERM"),
+      keypress: process.stdin.listenerCount("keypress"),
+    };
+    runAndWait.mockRejectedValue(new Error("boom"));
+
+    await expect(runPipe("hello", {})).rejects.toThrow(ExitCalled);
+
+    expect(process.listenerCount("SIGTERM")).toBe(before.sigterm);
+    expect(process.stdin.listenerCount("keypress")).toBe(before.keypress);
+  });
+
+  it("adds no SIGTERM listener on the pipelex runner, whose child must die with the signal (V1)", async () => {
+    useRunner("pipelex");
+    const before = process.listenerCount("SIGTERM");
+    let during = -1;
+    execute.mockImplementation(async () => {
+      during = process.listenerCount("SIGTERM");
+      return { pipeline_run_id: "", pipe_output: null };
+    });
+
+    await runPipe("hello", {});
+
+    expect(during).toBe(before);
+  });
+
+  it("exits 130 as cancelled on Ctrl-C during the wait, before the spinner's own exit 0 (V6)", async () => {
+    useRunner("api");
+    resetOutcomeNotes();
+    // Stands for the spinner's listener, which @clack/core registered first and which ends
+    // the process with 0: the wait's listener must run before it.
+    const spinnerExit = vi.fn(() => process.exit(0));
+    process.stdin.on("keypress", spinnerExit);
+    runAndWait.mockImplementation(
+      async (_options: unknown, wait: { onStarted?: (id: string) => void }) => {
+        wait.onStarted?.("run-7");
+        process.stdin.emit("keypress", ...CTRL_C);
+        return { pipeline_run_id: "run-7", pipe_output: OUTPUT };
+      },
+    );
+
+    try {
+      await expect(runPipe("hello", {})).rejects.toThrow(ExitCalled);
+    } finally {
+      process.stdin.off("keypress", spinnerExit);
+    }
+
+    expect(vi.mocked(process.exit).mock.calls[0]).toEqual([130]);
+    expect(spinnerExit).not.toHaveBeenCalled();
+    expect(outcomeNotes().cancelled).toBe(true);
+    expect(spinner.stop).toHaveBeenCalledWith("Run run-7 started.");
+    resetOutcomeNotes();
+  });
+
+  it("ignores any other key during the wait (V6)", async () => {
+    useRunner("api");
+    runAndWait.mockImplementation(async () => {
+      process.stdin.emit("keypress", "a", { name: "a", ctrl: false, sequence: "a" });
+      return { pipeline_run_id: "run-7", pipe_output: OUTPUT };
+    });
+
+    await runPipe("hello", {});
+
+    expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it("exits 143 as cancelled on SIGTERM during the wait (V1)", async () => {
+    useRunner("api");
+    resetOutcomeNotes();
+    runAndWait.mockImplementation(async () => {
+      // The wait's listener is prepended, so it is the first; emitting the signal itself
+      // would also reach the test runner's own listeners.
+      const [listener] = process.listeners("SIGTERM");
+      (listener as () => void)();
+      return { pipeline_run_id: "run-7", pipe_output: OUTPUT };
+    });
+
+    await expect(runPipe("hello", {})).rejects.toThrow(ExitCalled);
+
+    expect(vi.mocked(process.exit).mock.calls[0]).toEqual([143]);
+    expect(outcomeNotes().cancelled).toBe(true);
+    resetOutcomeNotes();
   });
 
   it("stops its spinner with a neutral marker when it stops waiting for the run (N2)", async () => {

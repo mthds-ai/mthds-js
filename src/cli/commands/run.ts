@@ -5,6 +5,7 @@ import { resolveMethodTarget } from "../../runners/method-target.js";
 import { ProblemError, argumentInvalid } from "../../problems/errors.js";
 import { isApiRunner, isPipelexRunner, extractPassthroughArgs } from "./utils.js";
 import { formatCliError } from "./error-output.js";
+import { noteCancelled } from "../../usage-stats/outcome.js";
 import { createRunner } from "../../runners/registry.js";
 import type { PipelexRunFlags } from "../../runners/pipelex/runner.js";
 import type { Runner, RunnerType } from "../../runners/types.js";
@@ -104,6 +105,52 @@ function withInputs(options: StartOptions, inputsFile?: string): StartOptions {
   return options;
 }
 
+/** A key event as `readline.emitKeypressEvents` emits it. */
+interface KeypressKey {
+  name?: string;
+  ctrl?: boolean;
+}
+
+/**
+ * End the CLI as cancelled when the person interrupts the API runner's wait, and return
+ * the function that stops doing so. Call it before the wait's spinner starts and release
+ * it once the wait is over, so nothing outside the wait is touched.
+ *
+ * A spinner of @clack/prompts takes the terminal over while it spins: it puts stdin in
+ * raw mode, so Ctrl-C arrives as a keypress rather than SIGINT, and it answers that
+ * keypress, or Escape, with `process.exit(0)`, which usage statistics record as a
+ * success. It also catches SIGTERM itself, prints "Canceled" and lets the process run
+ * on. While the wait lasts, both are answered here first: a cancel key exits with 130
+ * and SIGTERM with 143, the statuses a process interrupted by SIGINT or killed by SIGTERM
+ * reports, and either records the command as cancelled. The run itself is not
+ * cancelled: it lives on the runtime, under the id printed once its start was
+ * acknowledged, and that line stays on screen.
+ *
+ * Exported for the tests.
+ */
+export function interceptCancellation(): () => void {
+  const onSigterm = (): void => {
+    noteCancelled();
+    process.exit(143);
+  };
+  const onKeypress = (data: unknown, key?: KeypressKey): void => {
+    const cancels =
+      String(data) === "\x03" || (key?.ctrl === true && key.name === "c") || key?.name === "escape";
+    if (!cancels) return;
+    noteCancelled();
+    // The spinner hid the cursor and is not told it is ending: show it again, and leave
+    // the shell's prompt a line of its own.
+    if (process.stdout.isTTY) process.stdout.write("\x1b[?25h\n");
+    process.exit(130);
+  };
+  process.prependListener("SIGTERM", onSigterm);
+  process.stdin.prependListener("keypress", onKeypress);
+  return () => {
+    process.off("SIGTERM", onSigterm);
+    process.stdin.off("keypress", onKeypress);
+  };
+}
+
 /**
  * Run a method and wait for its result, dispatched on the runner:
  *  - pipelex runner → the pipelex CLI on this machine, blocking — streams logs.
@@ -135,23 +182,28 @@ async function dispatchRun(
       p.log.step(flags.dryRun ? "Dry-running via pipelex..." : "Executing via pipelex...");
       result = await runner.execute(options, flags);
     } else if (isApiRunner(runner)) {
-      spinner = p.spinner();
-      spinner.start("Executing and waiting for result...");
-      let runId: string | undefined;
-      result = await runner.runAndWait(options, {
-        onStarted: (id) => {
-          // A line that stays, so a user who interrupts the wait can still find the run.
-          runId = id;
-          spinner?.stop(`Run ${id} started.`);
-          spinner = p.spinner();
-          spinner.start(`Waiting for run ${id} to finish...`);
-        },
-        onStatus: (status) => {
-          if (runId !== undefined) {
-            spinner?.message(`Waiting for run ${runId} to finish (${status})...`);
-          }
-        },
-      });
+      const release = interceptCancellation();
+      try {
+        spinner = p.spinner();
+        spinner.start("Executing and waiting for result...");
+        let runId: string | undefined;
+        result = await runner.runAndWait(options, {
+          onStarted: (id) => {
+            // A line that stays, so a user who interrupts the wait can still find the run.
+            runId = id;
+            spinner?.stop(`Run ${id} started.`);
+            spinner = p.spinner();
+            spinner.start(`Waiting for run ${id} to finish...`);
+          },
+          onStatus: (status) => {
+            if (runId !== undefined) {
+              spinner?.message(`Waiting for run ${runId} to finish (${status})...`);
+            }
+          },
+        });
+      } finally {
+        release();
+      }
       spinner?.stop("Run completed.");
       spinner = undefined;
     } else {

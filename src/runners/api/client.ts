@@ -1374,13 +1374,17 @@ function declinesCapability(err: unknown, capability: string): boolean {
   );
 }
 
+/** What an answer that carries no problem document reads as (`readAnswer`). */
+const UNREADABLE_ANSWER_CODE = "client.response_unreadable";
+
 /**
  * The pause in milliseconds a failed read of a run asks for, when it is one a follow waits out, or
  * `undefined` when it is not. A read creates nothing, so reading again is safe whenever the fault
  * may pass: no answer at all, a gateway's or a degraded runtime's `502`, `503` or `504`, any problem
- * whose `retry` is `yes`, a `429` whose problem does not say `retry: no` (a rate limit passes, a
- * used-up quota such as `account.quota_exhausted` does not), and a signed link that could not be
- * downloaded. The pause is the problem's `retry_after`, which the answer's `Retry-After` fills
+ * whose `retry` is `yes`, a `429` unless the runtime's own problem says `retry: no` (a rate limit
+ * passes, a used-up quota such as `account.quota_exhausted` does not; a gateway's bare `429`, which
+ * carries no problem and so reads as `client.response_unreadable` with `retry: no`, passes too), and
+ * a signed link that could not be downloaded. The pause is the problem's `retry_after`, which the answer's `Retry-After` fills
  * beside a `retry` of `yes` (`readAnswer`), else none.
  */
 function waitableFailure(err: unknown): number | undefined {
@@ -1389,7 +1393,7 @@ function waitableFailure(err: unknown): number | undefined {
   const passes =
     err.retry === "yes" ||
     [502, 503, 504].includes(err.status) ||
-    (err.status === 429 && err.retry !== "no");
+    (err.status === 429 && (err.retry !== "no" || err.code === UNREADABLE_ANSWER_CODE));
   return passes ? (err.retryAfter ?? 0) * 1000 : undefined;
 }
 

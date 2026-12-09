@@ -12,7 +12,7 @@
 
 ### Fixed
 
-- **SIGTERM ends `mthds` and `mthds-agent`**: a command waiting behind a spinner, such as `mthds run` on the API runner, kept running after SIGTERM, the spinner printing "Canceled"; both CLIs now exit with status 143 and record the command as cancelled, and a hosted run being followed keeps going on the runtime under the id the CLI printed.
+- **`mthds run` on the API runner ends as cancelled when it is interrupted while it waits**: behind its spinner, Ctrl-C ended the CLI with status 0, recorded as a success, and SIGTERM left it running, the spinner printing "Canceled"; while it waits for the run, Ctrl-C (or Escape, which the spinner also treats as cancelling) now exits with status 130 and SIGTERM with 143, both recorded as cancelled, and a hosted run being followed keeps going on the runtime under the id the CLI printed. Nothing else listens for SIGTERM, so every other command, `mthds-agent`'s included, still dies of it as Node does.
 
 ## [v0.40.0] - 2026-12-08
 

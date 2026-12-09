@@ -528,6 +528,7 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
     expect((e.cause as ApiResponseError).code).toBe("account.rate_limited");
     expect(e.message).toContain(RUN_ID);
     expect(e.message).not.toContain("send the request again");
+    expect(e.message).not.toContain("..");
   });
 
   it("wraps a refusal that will not pass, after the start, in client.follow_failed naming the run (M1)", async () => {
@@ -543,6 +544,44 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
     expect(e.code).toBe("client.follow_failed");
     expect(e.problem.pipeline_run_id).toBe(RUN_ID);
     expect((e.cause as ApiResponseError).status).toBe(401);
+  });
+
+  it("reports the time limit, not a passed rate limit, when the run never ends (N1)", async () => {
+    startedOnHosted({
+      [STATUS]: [rateLimited, () => jsonResponse(200, { status: "RUNNING" })],
+    });
+
+    const err = await settle(
+      makeClient().runAndWait({ pipe_code: "hello" }, { timeoutMs: 60_000 }),
+      120_000,
+    );
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect(e.message).toContain(
+      `Stopped following run ${RUN_ID} after 60 seconds: it has not ended`,
+    );
+    expect(e.message).not.toContain("requests");
+    expect(e.cause).toBeUndefined();
+  });
+
+  it("does not wait out a used-up quota, which a repeat cannot pass (N7)", async () => {
+    const { calls } = startedOnHosted({
+      [STATUS]: [
+        () =>
+          problemResponse(
+            429,
+            buildProblem("account.quota_exhausted", { quota: "runs" }, { status: 429 }),
+          ),
+      ],
+    });
+
+    const err = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 1_000);
+
+    const e = err as ProblemError;
+    expect(e.code).toBe("client.follow_failed");
+    expect((e.cause as ApiResponseError).code).toBe("account.quota_exhausted");
+    expect(calls.filter((call) => call === STATUS)).toHaveLength(1);
   });
 
   it("stops reading a completed run's results that keep failing, saying it completed (M2)", async () => {

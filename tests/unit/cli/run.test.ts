@@ -33,6 +33,7 @@ import { createRunner } from "../../../src/runners/registry.js";
 import { runBundle, runPipe } from "../../../src/cli/commands/run.js";
 import type { Runner } from "../../../src/runners/types.js";
 import { RunFailedError } from "../../../src/runners/api/exceptions.js";
+import { ProblemError } from "../../../src/problems/errors.js";
 import { buildProblem } from "../../../src/problems/build.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "mthds-run-test-"));
@@ -211,5 +212,25 @@ describe("mthds run pipe on the API runner", () => {
     expect(message).toContain(problem.detail);
     expect(message).toContain("Run: run-7");
     expect(message).toContain("provider.failed");
+  });
+
+  it("stops its spinner with a neutral marker when it stops waiting for the run (N2)", async () => {
+    useRunner("api");
+    const stopped = new ProblemError(
+      buildProblem(
+        "client.follow_failed",
+        { pipeline_run_id: "run-7" },
+        { pipeline_run_id: "run-7", extra: { message: "Stopped following run run-7." } },
+      ),
+    );
+    runAndWait.mockRejectedValue(stopped);
+
+    await expect(runPipe("hello", {})).rejects.toThrow(ExitCalled);
+
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(spinner.stop).toHaveBeenCalledWith("Stopped waiting for run run-7.");
+    expect(spinner.error).not.toHaveBeenCalled();
+    const [message] = errorMessages();
+    expect(message).toContain("client.follow_failed");
   });
 });

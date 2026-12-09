@@ -2,7 +2,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as p from "@clack/prompts";
 import { printLogo } from "./index.js";
 import { resolveMethodTarget } from "../../runners/method-target.js";
-import { argumentInvalid } from "../../problems/errors.js";
+import { ProblemError, argumentInvalid } from "../../problems/errors.js";
 import { isApiRunner, isPipelexRunner, extractPassthroughArgs } from "./utils.js";
 import { formatCliError } from "./error-output.js";
 import { createRunner } from "../../runners/registry.js";
@@ -174,11 +174,22 @@ async function dispatchRun(
 
     p.outro("Done");
   } catch (err) {
-    spinner?.error("Run failed.");
+    // A follow that stopped is no failed run: the run may still be going, or have completed, and
+    // the problem says not to run the method again, so the marker above it stays neutral.
+    const stopped = stoppedWaitingFor(err);
+    if (stopped !== undefined) spinner?.stop(`Stopped waiting for run ${stopped}.`);
+    else spinner?.error("Run failed.");
     p.log.error(formatCliError(err));
     p.outro("");
     process.exit(1);
   }
+}
+
+/** The run a `client.follow_failed` names, when `err` is one; `undefined` for any other error. */
+function stoppedWaitingFor(err: unknown): string | undefined {
+  if (!(err instanceof ProblemError) || err.code !== "client.follow_failed") return undefined;
+  const runId = err.problem.pipeline_run_id ?? err.problem.params?.pipeline_run_id;
+  return typeof runId === "string" && runId !== "" ? runId : undefined;
 }
 
 export async function runMethod(_name: string, options: RunOptions): Promise<void> {

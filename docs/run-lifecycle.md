@@ -88,7 +88,7 @@ sequenceDiagram
 
 The followed result is shaped as `execute`'s: the results' `working_memory` is `pipe_output.working_memory` beside the run's id, and the other artifacts ride the result's top level. A working memory handed back by reference (`artifact_links`) is downloaded from its signed link without the API key; a download that fails is waited out like any read that fails, since the next results read signs a fresh link. A completed run whose results hold no working memory, a read caught while the runtime was still writing them, is read again a few times, then throws `client.follow_failed` naming the run and saying its working memory was not found.
 
-Once a status read finds the run ended, only its results are read. A read of the run that fails with a fault that may pass (no answer, a `429` rate limit, a `502`, `503` or `504`, any problem whose `retry` is `yes`, or a signed link that could not be downloaded) is read again at the pace the answer's `Retry-After` asks for, else the problem's `retry_after`, capped at 30 seconds, for up to two minutes of failures in a row; a successful read starts that count again.
+Once a status read finds the run ended, only its results are read. A read of the run that fails with a fault that may pass (no answer, a `429` rate limit, though not a used-up quota such as `account.quota_exhausted`, whose `retry` is `no`, a `502`, `503` or `504`, any problem whose `retry` is `yes`, or a signed link that could not be downloaded) is read again at the pace the problem's `retry_after` asks for, which the answer's `Retry-After` fills beside a `retry` of `yes`, capped at 30 seconds, for up to two minutes of failures in a row; a successful read starts that count again.
 
 How it ends when the run does not succeed:
 

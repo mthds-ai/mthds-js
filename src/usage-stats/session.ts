@@ -276,5 +276,14 @@ export function installUsageStats(program: Command, options: UsageStatsOptions):
     noteCancelled();
     process.exit(130);
   });
+  // A spinner of @clack/prompts catches SIGTERM itself, prints "Canceled" and lets the process
+  // run on, so a command waiting behind one, such as `mthds run` following a hosted run, would
+  // outlive the signal. Ending it here, with the status a process killed by SIGTERM reports,
+  // covers every spinner of every command. The run itself is not cancelled: it lives on the
+  // runtime, under the id `mthds run` printed.
+  process.on("SIGTERM", () => {
+    noteCancelled();
+    process.exit(143);
+  });
   return session;
 }

@@ -221,9 +221,6 @@ class ArtifactLinkError extends Error {
   }
 }
 
-/** The `Retry-After` of the answer a refused read of a run came on, in seconds, by error. */
-const READ_RETRY_AFTER = new WeakMap<object, number>();
-
 /**
  * How long a runner's handshake is trusted before the client asks again. A runner's
  * blob store and tree limits change only with a deploy, so a client asks once per
@@ -733,6 +730,7 @@ export class MthdsApiClient implements Runner {
         if (ended === undefined) {
           const read = await this.readRunStatus(runId);
           failingSince = undefined;
+          lastFailure = undefined;
           pauseMs = paceOf(read.retryAfterMs);
           if (read.status !== lastStatus) {
             lastStatus = read.status;
@@ -784,17 +782,6 @@ export class MthdsApiClient implements Runner {
   }
 
   /**
-   * A refused read of a run, as `refusal` reads it, with the answer's `Retry-After` kept beside
-   * the error, so a follow that waits the refusal out waits as long as the runtime asked.
-   */
-  private refusedRead(route: Route, res: RawResponse): ApiResponseError {
-    const err = this.refusal(route, res);
-    const seconds = retryAfterSeconds(res.headers);
-    if (seconds !== undefined) READ_RETRY_AFTER.set(err, seconds);
-    return err;
-  }
-
-  /**
    * A run's status — `GET /v1/runs/{id}/status`, a hosted run route — and the wait its
    * `Retry-After` asks for, in milliseconds, `0` when it asks for none.
    */
@@ -805,7 +792,6 @@ export class MthdsApiClient implements Runner {
       POLL_REQUEST_TIMEOUT_MS,
     );
     const res = await this.send(route);
-    if (res.status < 200 || res.status >= 300) throw this.refusedRead(route, res);
     const run = this.readResult<{ status: string }>(route, res, isRunStatusRead);
     return { status: run.status, retryAfterMs: (retryAfterSeconds(res.headers) ?? 0) * 1000 };
   }
@@ -828,7 +814,6 @@ export class MthdsApiClient implements Runner {
       if (problem?.code === RUN_NOT_FINISHED_CODE) return { state: "running" };
       if (problem?.code === RUN_FAILED_CODE) throw runFailedError(runId, runStatus, problem);
     }
-    if (res.status < 200 || res.status >= 300) throw this.refusedRead(route, res);
     const body = this.readResult<Record<string, unknown>>(route, res, isObject);
     return this.completedRunResult(runId, body);
   }
@@ -1392,16 +1377,20 @@ function declinesCapability(err: unknown, capability: string): boolean {
 /**
  * The pause in milliseconds a failed read of a run asks for, when it is one a follow waits out, or
  * `undefined` when it is not. A read creates nothing, so reading again is safe whenever the fault
- * may pass: no answer at all, a rate limit (`429`), a gateway's or a degraded runtime's `502`,
- * `503` or `504`, any problem whose `retry` is `yes`, and a signed link that could not be
- * downloaded. The pause is the answer's `Retry-After`, else the problem's `retry_after`, else none.
+ * may pass: no answer at all, a gateway's or a degraded runtime's `502`, `503` or `504`, any problem
+ * whose `retry` is `yes`, a `429` whose problem does not say `retry: no` (a rate limit passes, a
+ * used-up quota such as `account.quota_exhausted` does not), and a signed link that could not be
+ * downloaded. The pause is the problem's `retry_after`, which the answer's `Retry-After` fills
+ * beside a `retry` of `yes` (`readAnswer`), else none.
  */
 function waitableFailure(err: unknown): number | undefined {
   if (err instanceof ApiTransportError || err instanceof ArtifactLinkError) return 0;
   if (!(err instanceof ApiResponseError)) return undefined;
-  if (![429, 502, 503, 504].includes(err.status) && err.retry !== "yes") return undefined;
-  const seconds = READ_RETRY_AFTER.get(err) ?? err.retryAfter ?? 0;
-  return seconds * 1000;
+  const passes =
+    err.retry === "yes" ||
+    [502, 503, 504].includes(err.status) ||
+    (err.status === 429 && err.retry !== "no");
+  return passes ? (err.retryAfter ?? 0) * 1000 : undefined;
 }
 
 /** What a reader does about a run whose output the client could not read. */
@@ -1434,12 +1423,14 @@ function stoppedFollowing(
   windowSeconds?: number,
 ): ProblemError {
   if (err instanceof ProblemError && err.code === "client.follow_failed") return err;
-  const said =
+  // Without its closing period, which the sentences below supply.
+  const said = (
     err instanceof ProblemError
       ? problemSentence(err.problem)
       : err instanceof Error
         ? err.message
-        : String(err);
+        : String(err)
+  ).replace(/[.\s]+$/, "");
   const why =
     windowSeconds === undefined
       ? said

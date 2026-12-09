@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`MthdsApiClient.runAndWait`**: runs a method and waits for its result on any runner, returning what `execute` returns. On the Pipelex Hosted API (a `/v1/version` naming `pipelex-hosted`) it starts the run with `POST /v1/start`, calls `onStarted` with its id, follows `GET /v1/runs/{id}/status` until the run ends and reads `GET /v1/runs/{id}/results` into `pipe_output`; on any other runner it calls the blocking `execute`, and starts and follows the run instead when that runner declines `execute` with a `501` `runtime.unsupported` naming `synchronous execution`. A followed run that ends without a result throws the new `RunFailedError`, exported from `mthds` and `mthds/errors`, carrying the run's own problem, and a wait that gives up throws `client.follow_failed` naming the run.
+
+### Changed
+
+- **`mthds run pipe` and `mthds run bundle` on the API runner start and follow a hosted run**: on the Pipelex Hosted API, which declines the blocking `POST /v1/execute`, both commands now start the run, print `Run <id> started.` once the start is acknowledged, wait for it to end and print its output as before, where they exited 1; on any other runner they keep the blocking execute. A run that fails, is cancelled, terminated or times out exits 1 with the run's own problem, and a wait that gives up after 20 minutes exits 1 with `client.follow_failed` naming the run, which keeps going on the runtime.
+
 ## [v0.40.0] - 2026-12-08
 
 ### Added

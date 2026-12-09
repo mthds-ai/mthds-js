@@ -32,6 +32,8 @@ import * as p from "@clack/prompts";
 import { createRunner } from "../../../src/runners/registry.js";
 import { runBundle, runPipe } from "../../../src/cli/commands/run.js";
 import type { Runner } from "../../../src/runners/types.js";
+import { RunFailedError } from "../../../src/runners/api/exceptions.js";
+import { buildProblem } from "../../../src/problems/build.js";
 
 const tmp = mkdtempSync(join(tmpdir(), "mthds-run-test-"));
 const BUNDLE_PATH = join(tmp, "hello.mthds");
@@ -44,10 +46,21 @@ afterAll(() => {
 class ExitCalled extends Error {}
 
 const execute = vi.fn();
+const runAndWait = vi.fn();
 const methodTreeLimits = vi.fn();
 
 function useRunner(type: "pipelex" | "api"): void {
-  vi.mocked(createRunner).mockReturnValue({ type, execute, methodTreeLimits } as unknown as Runner);
+  vi.mocked(createRunner).mockReturnValue({
+    type,
+    execute,
+    runAndWait,
+    methodTreeLimits,
+  } as unknown as Runner);
+}
+
+/** What the runner runs with: the pipelex runner executes, the API runner runs and waits. */
+function runCall(type: "pipelex" | "api"): ReturnType<typeof vi.fn> {
+  return type === "pipelex" ? execute : runAndWait;
 }
 
 function errorMessages(): string[] {
@@ -62,6 +75,7 @@ const COMMANDS = [
 beforeEach(() => {
   vi.clearAllMocks();
   execute.mockResolvedValue({ pipeline_run_id: "", pipe_output: null });
+  runAndWait.mockResolvedValue({ pipeline_run_id: "", pipe_output: null });
   methodTreeLimits.mockResolvedValue({});
   vi.spyOn(process, "exit").mockImplementation(() => {
     throw new ExitCalled();
@@ -92,6 +106,7 @@ describe.each(COMMANDS)("mthds %s", (_name, command) => {
 
     expect(process.exit).toHaveBeenCalledWith(1);
     expect(execute).not.toHaveBeenCalled();
+    expect(runAndWait).not.toHaveBeenCalled();
     const [message] = errorMessages();
     expect(message).toContain("--dry-run, --mock-inputs apply only to the pipelex runner");
     expect(message).toContain("nothing was started");
@@ -103,6 +118,7 @@ describe.each(COMMANDS)("mthds %s", (_name, command) => {
     await expect(command(BUNDLE_PATH, { local: true })).rejects.toThrow(ExitCalled);
 
     expect(execute).not.toHaveBeenCalled();
+    expect(runAndWait).not.toHaveBeenCalled();
     const [message] = errorMessages();
     expect(message).toContain("--local applies only to the pipelex runner");
     expect(message).not.toContain("dry run");
@@ -112,9 +128,10 @@ describe.each(COMMANDS)("mthds %s", (_name, command) => {
     useRunner("api");
     await command(BUNDLE_PATH, {});
 
-    expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]).toHaveLength(1);
-    const options = execute.mock.calls[0]![0] as {
+    // The API runner runs and waits: start-and-follow on the hosted API, execute elsewhere.
+    expect(execute).not.toHaveBeenCalled();
+    expect(runAndWait).toHaveBeenCalledOnce();
+    const options = runAndWait.mock.calls[0]![0] as {
       tree: { files: { path: string }[] };
       bundleMain: string;
       pipe_code: string;
@@ -136,7 +153,7 @@ describe("a named bundle declaring no main_pipe", () => {
       useRunner(type);
       await expect(runBundle(NO_MAIN, {})).rejects.toThrow(ExitCalled);
 
-      expect(execute).not.toHaveBeenCalled();
+      expect(runCall(type)).not.toHaveBeenCalled();
       const [message] = errorMessages();
       expect(message).toContain("Could not determine pipe code");
       expect(message).toContain("--pipe");
@@ -147,8 +164,52 @@ describe("a named bundle declaring no main_pipe", () => {
     useRunner("api");
     await runBundle(NO_MAIN, { pipe: "greet" });
 
-    const options = execute.mock.calls[0]![0] as { bundleMain: string; pipe_code: string };
+    const options = runAndWait.mock.calls[0]![0] as { bundleMain: string; pipe_code: string };
     expect(options.bundleMain).toBe("no-main.mthds");
     expect(options.pipe_code).toBe("greet");
+  });
+});
+
+describe("mthds run pipe on the API runner", () => {
+  const OUTPUT = { working_memory: { root: {}, aliases: {} }, pipeline_run_id: "run-7" };
+
+  it("prints the run's id once its start is acknowledged, then the output as execute prints it", async () => {
+    useRunner("api");
+    runAndWait.mockImplementation(
+      async (_options: unknown, wait: { onStarted?: (id: string) => void }) => {
+        wait.onStarted?.("run-7");
+        return { pipeline_run_id: "run-7", pipe_output: OUTPUT };
+      },
+    );
+
+    await runPipe("hello", {});
+
+    expect(runAndWait.mock.calls[0]![0]).toEqual({ pipe_code: "hello" });
+    const stops = spinner.stop.mock.calls.map((call) => String(call[0]));
+    expect(stops).toEqual(["Run run-7 started.", "Run completed."]);
+    expect(p.log.info).toHaveBeenCalledWith(JSON.stringify(OUTPUT, null, 2));
+    expect(p.outro).toHaveBeenCalledWith("Done");
+    expect(process.exit).not.toHaveBeenCalled();
+  });
+
+  it("exits 1 with the run's own problem when the run fails", async () => {
+    useRunner("api");
+    const problem = buildProblem(
+      "provider.failed",
+      { provider: "acme", status: 500 },
+      { pipeline_run_id: "run-7" },
+    );
+    runAndWait.mockRejectedValue(
+      new RunFailedError(problem, { runId: "run-7", runStatus: "FAILED" }),
+    );
+
+    await expect(runPipe("hello", {})).rejects.toThrow(ExitCalled);
+
+    expect(process.exit).toHaveBeenCalledWith(1);
+    expect(spinner.error).toHaveBeenCalledWith("Run failed.");
+    const [message] = errorMessages();
+    expect(message).toContain(problem.detail);
+    expect(message).toContain("Run: run-7");
+    expect(message).toContain("provider.failed");
   });
 });

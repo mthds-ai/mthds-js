@@ -105,12 +105,15 @@ function withInputs(options: StartOptions, inputsFile?: string): StartOptions {
 }
 
 /**
- * Run through the MTHDS Protocol `execute` primitive (blocking), dispatched on
- * the runner:
+ * Run a method and wait for its result, dispatched on the runner:
  *  - pipelex runner → the pipelex CLI on this machine, blocking — streams logs.
  *    pipelex executes the run locally or on the hosted Pipelex API, as its
  *    `[run] execution` setting says.
- *  - API runner     → blocking `POST /v1/execute`.
+ *  - API runner     → `runAndWait`: on the Pipelex Hosted API, `POST /v1/start`
+ *    followed until the run ends, the run's id printed as soon as the start is
+ *    acknowledged so that a user who interrupts the wait can still find the run;
+ *    on any other runner the blocking `POST /v1/execute`, falling back to
+ *    start-and-follow when the runner declines the blocking route.
  *
  * `StartRequest = RunRequest`, so the same options object drives either path.
  * Both return a `DictRunResultExecute` carrying `pipe_output` — print that.
@@ -131,6 +134,26 @@ async function dispatchRun(
       // would fight the streamed output for the terminal.
       p.log.step(flags.dryRun ? "Dry-running via pipelex..." : "Executing via pipelex...");
       result = await runner.execute(options, flags);
+    } else if (isApiRunner(runner)) {
+      spinner = p.spinner();
+      spinner.start("Executing and waiting for result...");
+      let runId: string | undefined;
+      result = await runner.runAndWait(options, {
+        onStarted: (id) => {
+          // A line that stays, so a user who interrupts the wait can still find the run.
+          runId = id;
+          spinner?.stop(`Run ${id} started.`);
+          spinner = p.spinner();
+          spinner.start(`Waiting for run ${id} to finish...`);
+        },
+        onStatus: (status) => {
+          if (runId !== undefined) {
+            spinner?.message(`Waiting for run ${runId} to finish (${status})...`);
+          }
+        },
+      });
+      spinner?.stop("Run completed.");
+      spinner = undefined;
     } else {
       spinner = p.spinner();
       spinner.start("Executing and waiting for result...");

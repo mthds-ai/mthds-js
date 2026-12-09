@@ -45,8 +45,9 @@ The key is a secret, and nothing either CLI prints shows it whole: `config set`,
 | Base URL | `https://api.pipelex.com` (default) | your host, e.g. `http://localhost:8081` |
 | API key | required | optional (anonymous is fine) |
 | Protocol surface (`execute` / `start` / `validate` / `models` / `version`) | ✅ | ✅ |
-| Synchronous request cap | ~30s (gateway) | none from the runner — bounded by your reverse proxy |
-| Durable poll-by-id (`/v1/runs/*`) | ✅ via [`@pipelex/sdk`](./run-lifecycle.md) | ❌ stateless — those routes `404` |
+| Blocking `POST /v1/execute` | declined (`501` `runtime.unsupported`, capability `synchronous execution`) | ✅ — bounded by your reverse proxy |
+| How `mthds run pipe` / `run bundle` run | `POST /v1/start`, then followed through `/v1/runs/{id}/status` and `/results` | blocking `POST /v1/execute` |
+| Durable poll-by-id (`/v1/runs/*`) | ✅ — the CLI follows its own runs; the full lifecycle is in [`@pipelex/sdk`](./run-lifecycle.md) | ❌ stateless — those routes `404` |
 | Client-supplied `pipeline_run_id` | rejected (`422`) | accepted (passed via `extra`) |
 
 ## Setup
@@ -76,16 +77,18 @@ See the [`pipelex-api` documentation](https://docs.pipelex.com/latest/api-server
 
 ## How runs behave against each
 
-**Synchronous runs.** `mthds run pipe` and `mthds run bundle` call the blocking `POST /v1/execute` (see [run-lifecycle.md](./run-lifecycle.md)).
+**Running and waiting.** `mthds run pipe` and `mthds run bundle` run a method and wait for its result through `MthdsApiClient.runAndWait`, which reads the runner's `GET /v1/version` handshake first and chooses the route by what it names (see [run-lifecycle.md](./run-lifecycle.md#runandwait--run-and-wait-on-any-runner)):
 
-- *Hosted:* the gateway caps synchronous requests at ~30s; a longer run ends with the gateway's answer, a server error that is no problem document, or a cut connection, both read as `client.outcome_unknown` (see [errors.md](./errors.md#how-the-client-reads-an-answer)).
-- *Self-hosted:* the runner holds the connection as long as it needs, but your own reverse proxy (nginx, ALB, Cloud Run, …) typically imposes an idle timeout (~60s). Raise it for long runs.
+- *Hosted* (the handshake's `implementation` is `pipelex-hosted`): the hosted API declines the blocking `POST /v1/execute` with a `501` `runtime.unsupported` naming `synchronous execution`, and its gateway would cut a blocking call at about 30 seconds anyway. The CLI starts the run with `POST /v1/start`, prints `Run <id> started.` as soon as the start is acknowledged, so a user who interrupts the wait can find the run, reads `GET /v1/runs/{id}/status` every two seconds, or as long as a `Retry-After` asks, until the run ends, then reads `GET /v1/runs/{id}/results`. The blocking execute is never tried there.
+- *Self-hosted, or any other runner:* the blocking `POST /v1/execute`, as before. The runner holds the connection as long as it needs, but your own reverse proxy (nginx, ALB, Cloud Run, …) typically imposes an idle timeout (~60s); raise it for long runs. When the runner declines the blocking route with a `501` `runtime.unsupported` naming `synchronous execution`, which it answers before any run exists, that one call falls back to start-and-follow; that fallback serves a hosted API whose `GET /v1/version` gave no usable answer, since a runner naming `pipelex-hosted` is started and followed from the first call. An open runner on direct orchestration declines `POST /v1/start` the other way, with a `501` naming `asynchronous execution`, and that refusal is reported as it is.
 
-For anything long-running, prefer `start` over `execute`. The async `start` primitive is part of the **SDK** (`client.start`), not a CLI subcommand — `mthds run …` is always synchronous.
+A followed run that ends without a result (`FAILED`, `CANCELLED`, `TERMINATED` or `TIMED_OUT`) exits non-zero with the run's own problem, the `run_error` the results route's `409 run.failed` nests, its `Run:` line naming the run (`RunFailedError`). A read of the run that fails with a fault that may pass (no answer, a `429` rate limit, though not a used-up quota such as `account.quota_exhausted`, whose `retry` is `no`, a `502`, `503` or `504`, any problem whose `retry` is `yes`, or a signed link that could not be downloaded) is read again at the pace its `Retry-After` asks for, up to 30 seconds, for up to two minutes of failures in a row. The wait exits non-zero with `client.follow_failed` naming the run, the original error as its cause, after 20 minutes, the blocking execute's own ceiling, after those two minutes, and on a refusal that will not pass; its message says whether the run had ended and points at `GET /v1/runs/{id}/results` or `/status` rather than at running the method again. A completed run whose results hold no working memory exits the same way, saying so.
 
-**Durable poll-by-id.** Submitting a run and later polling it by `pipeline_run_id` is a hosted-API feature provided by [`@pipelex/sdk`](./run-lifecycle.md), not by `mthds-js`. A bare runner is stateless and has no run store, so its `/v1/runs/*` routes `404`. For fire-and-forget completion against a bare runner, `pipelex-api` offers HMAC-signed webhooks via its `callback_urls` extension arg (passed through `extra`).
+The async `start` primitive on its own, which returns the run's id without waiting, is `client.start` in the SDK and `mthds-agent run start` on the agent CLI.
 
-**Output shape.** The blocking `execute` path returns the runner's native `pipe_output`. The hosted durable path (in `@pipelex/sdk`) instead returns `main_stuff` + `graph_spec`. For v1 this difference is documented, not normalized (TODO).
+**Durable poll-by-id.** Following a run by its `pipeline_run_id` is a hosted-API feature. `mthds-js` follows only the runs `runAndWait` starts, through the status and results routes; the durable lifecycle as a surface of its own (reading any run by id, its progress, artifact selection, resuming a wait) is provided by [`@pipelex/sdk`](./run-lifecycle.md). A bare runner is stateless and has no run store, so its `/v1/runs/*` routes `404`. For fire-and-forget completion against a bare runner, `pipelex-api` offers HMAC-signed webhooks via its `callback_urls` extension arg (passed through `extra`).
+
+**Output shape.** Both paths return the shape `execute` returns, so `mthds run` prints the same `pipe_output` either way. The blocking path returns the runner's native `pipe_output`. On the followed path the results route's `working_memory` becomes `pipe_output.working_memory`, beside the run's id, and every other artifact of the results (`main_stuff`, `graph_spec`, `tokens_usages`, `result_line` and the I/O artifacts) rides the result's top level, which `--output` writes whole. A working memory the results read handed back by reference, because inline it would have passed the gateway's size limit, is downloaded from its signed link with no credential; any other artifact handed back that way stays under `artifact_links`.
 
 ## Sending a method's tree
 

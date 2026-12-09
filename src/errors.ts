@@ -31,6 +31,7 @@ export {
   ApiTransportError,
   BlobUploadError,
   MalformedBlobsAnswerError,
+  RunFailedError,
   RunStillRunningError,
 } from "./runners/api/exceptions.js";
 export type { ApiAnswerFacts } from "./runners/api/exceptions.js";

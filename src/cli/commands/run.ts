@@ -2,9 +2,10 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import * as p from "@clack/prompts";
 import { printLogo } from "./index.js";
 import { resolveMethodTarget } from "../../runners/method-target.js";
-import { argumentInvalid } from "../../problems/errors.js";
+import { ProblemError, argumentInvalid } from "../../problems/errors.js";
 import { isApiRunner, isPipelexRunner, extractPassthroughArgs } from "./utils.js";
 import { formatCliError } from "./error-output.js";
+import { noteCancelled } from "../../usage-stats/outcome.js";
 import { createRunner } from "../../runners/registry.js";
 import type { PipelexRunFlags } from "../../runners/pipelex/runner.js";
 import type { Runner, RunnerType } from "../../runners/types.js";
@@ -104,13 +105,62 @@ function withInputs(options: StartOptions, inputsFile?: string): StartOptions {
   return options;
 }
 
+/** A key event as `readline.emitKeypressEvents` emits it. */
+interface KeypressKey {
+  name?: string;
+  ctrl?: boolean;
+}
+
 /**
- * Run through the MTHDS Protocol `execute` primitive (blocking), dispatched on
- * the runner:
+ * End the CLI as cancelled when the person interrupts the API runner's wait, and return
+ * the function that stops doing so. Call it before the wait's spinner starts and release
+ * it once the wait is over, so nothing outside the wait is touched.
+ *
+ * A spinner of @clack/prompts takes the terminal over while it spins: it puts stdin in
+ * raw mode, so Ctrl-C arrives as a keypress rather than SIGINT, and it answers that
+ * keypress, or Escape, with `process.exit(0)`, which usage statistics record as a
+ * success. It also catches SIGTERM itself, prints "Canceled" and lets the process run
+ * on. While the wait lasts, both are answered here first: a cancel key exits with 130
+ * and SIGTERM with 143, the statuses a process interrupted by SIGINT or killed by SIGTERM
+ * reports, and either records the command as cancelled. The run itself is not
+ * cancelled: it lives on the runtime, under the id printed once its start was
+ * acknowledged, and that line stays on screen.
+ *
+ * Exported for the tests.
+ */
+export function interceptCancellation(): () => void {
+  const onSigterm = (): void => {
+    noteCancelled();
+    process.exit(143);
+  };
+  const onKeypress = (data: unknown, key?: KeypressKey): void => {
+    const cancels =
+      String(data) === "\x03" || (key?.ctrl === true && key.name === "c") || key?.name === "escape";
+    if (!cancels) return;
+    noteCancelled();
+    // The spinner hid the cursor and is not told it is ending: show it again, and leave
+    // the shell's prompt a line of its own.
+    if (process.stdout.isTTY) process.stdout.write("\x1b[?25h\n");
+    process.exit(130);
+  };
+  process.prependListener("SIGTERM", onSigterm);
+  process.stdin.prependListener("keypress", onKeypress);
+  return () => {
+    process.off("SIGTERM", onSigterm);
+    process.stdin.off("keypress", onKeypress);
+  };
+}
+
+/**
+ * Run a method and wait for its result, dispatched on the runner:
  *  - pipelex runner → the pipelex CLI on this machine, blocking — streams logs.
  *    pipelex executes the run locally or on the hosted Pipelex API, as its
  *    `[run] execution` setting says.
- *  - API runner     → blocking `POST /v1/execute`.
+ *  - API runner     → `runAndWait`: on the Pipelex Hosted API, `POST /v1/start`
+ *    followed until the run ends, the run's id printed as soon as the start is
+ *    acknowledged so that a user who interrupts the wait can still find the run;
+ *    on any other runner the blocking `POST /v1/execute`, falling back to
+ *    start-and-follow when the runner declines the blocking route.
  *
  * `StartRequest = RunRequest`, so the same options object drives either path.
  * Both return a `DictRunResultExecute` carrying `pipe_output` — print that.
@@ -131,6 +181,31 @@ async function dispatchRun(
       // would fight the streamed output for the terminal.
       p.log.step(flags.dryRun ? "Dry-running via pipelex..." : "Executing via pipelex...");
       result = await runner.execute(options, flags);
+    } else if (isApiRunner(runner)) {
+      const release = interceptCancellation();
+      try {
+        spinner = p.spinner();
+        spinner.start("Executing and waiting for result...");
+        let runId: string | undefined;
+        result = await runner.runAndWait(options, {
+          onStarted: (id) => {
+            // A line that stays, so a user who interrupts the wait can still find the run.
+            runId = id;
+            spinner?.stop(`Run ${id} started.`);
+            spinner = p.spinner();
+            spinner.start(`Waiting for run ${id} to finish...`);
+          },
+          onStatus: (status) => {
+            if (runId !== undefined) {
+              spinner?.message(`Waiting for run ${runId} to finish (${status})...`);
+            }
+          },
+        });
+      } finally {
+        release();
+      }
+      spinner?.stop("Run completed.");
+      spinner = undefined;
     } else {
       spinner = p.spinner();
       spinner.start("Executing and waiting for result...");
@@ -151,11 +226,22 @@ async function dispatchRun(
 
     p.outro("Done");
   } catch (err) {
-    spinner?.error("Run failed.");
+    // A follow that stopped is no failed run: the run may still be going, or have completed, and
+    // the problem says not to run the method again, so the marker above it stays neutral.
+    const stopped = stoppedWaitingFor(err);
+    if (stopped !== undefined) spinner?.stop(`Stopped waiting for run ${stopped}.`);
+    else spinner?.error("Run failed.");
     p.log.error(formatCliError(err));
     p.outro("");
     process.exit(1);
   }
+}
+
+/** The run a `client.follow_failed` names, when `err` is one; `undefined` for any other error. */
+function stoppedWaitingFor(err: unknown): string | undefined {
+  if (!(err instanceof ProblemError) || err.code !== "client.follow_failed") return undefined;
+  const runId = err.problem.pipeline_run_id ?? err.problem.params?.pipeline_run_id;
+  return typeof runId === "string" && runId !== "" ? runId : undefined;
 }
 
 export async function runMethod(_name: string, options: RunOptions): Promise<void> {

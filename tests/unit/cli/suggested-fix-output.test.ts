@@ -206,7 +206,7 @@ describe("mthds run prints a refused run's problem items", () => {
   it("prints each item with its location, and the fix under the item that has one", async () => {
     useRunner({
       type: "api",
-      execute: vi.fn().mockRejectedValue(runRefusal([UNKNOWN_MODEL_ITEM, NO_FIX_ITEM])),
+      runAndWait: vi.fn().mockRejectedValue(runRefusal([UNKNOWN_MODEL_ITEM, NO_FIX_ITEM])),
     });
 
     await expect(runPipe("demo.main", {})).rejects.toThrow("__exit__");
@@ -229,7 +229,7 @@ describe("mthds run prints a refused run's problem items", () => {
   });
 
   it("prints a refusal with no items as the route that answered and the problem's members alone", async () => {
-    useRunner({ type: "api", execute: vi.fn().mockRejectedValue(runRefusal(undefined)) });
+    useRunner({ type: "api", runAndWait: vi.fn().mockRejectedValue(runRefusal(undefined)) });
 
     await expect(runPipe("demo.main", {})).rejects.toThrow("__exit__");
 

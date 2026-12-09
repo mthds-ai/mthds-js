@@ -24,15 +24,21 @@ import {
   ApiTransportError,
   BlobUploadError,
   MalformedBlobsAnswerError,
+  RunFailedError,
   RunStillRunningError,
 } from "./exceptions.js";
 import type { ApiAnswerFacts } from "./exceptions.js";
 import { PipelineRequestError } from "../../protocol/exceptions.js";
-import { argumentInvalid, problemError } from "../../problems/errors.js";
-import type { ProblemError } from "../../problems/errors.js";
+import {
+  ProblemError,
+  argumentInvalid,
+  problemError,
+  problemSentence,
+} from "../../problems/errors.js";
 import { buildProblem } from "../../problems/build.js";
 import {
   isObject,
+  isProblem,
   isProblemItem,
   parseJsonBody,
   readAnswer,
@@ -138,6 +144,84 @@ const BLOB_UPLOAD_CONCURRENCY = 4;
 const SHA256_HEX = /^[0-9a-f]{64}$/;
 
 /**
+ * `VersionInfo.implementation` of the Pipelex Hosted API, which runs a method only through the
+ * durable run lifecycle: it declines the blocking `POST /v1/execute`, and its gateway would cut a
+ * blocking call at about 30 seconds anyway. `runAndWait` starts and follows a run there.
+ */
+const HOSTED_IMPLEMENTATION = "pipelex-hosted";
+/** The capability a runtime names when it declines the blocking `POST /v1/execute` with a `501`. */
+const SYNCHRONOUS_EXECUTION_CAPABILITY = "synchronous execution";
+/** How often `runAndWait` reads a started run's status, unless the runtime asks for longer. */
+const RUN_POLL_INTERVAL_MS = 2_000;
+/** The longest a runtime's `Retry-After` may hold the next read of a run back. */
+const RUN_POLL_MAX_INTERVAL_MS = 30_000;
+/**
+ * How long the reads of a followed run may keep failing in a row, each with a fault that may pass
+ * (no answer, a `429`, a `502`, `503` or `504`, a problem whose `retry` is `yes`, or a signed link
+ * that could not be downloaded), before `runAndWait` stops following it. A read creates nothing, so
+ * an outage or a rate limit is waited out, at the pace the runtime's `Retry-After` asks for, and a
+ * lasting one is reported. Measured in time rather than in tries, so a slow `Retry-After` still
+ * gets several reads.
+ */
+const FOLLOW_FAILURE_WINDOW_MS = 120_000;
+/**
+ * How many times a completed run's results are read again when they hold no working memory, a
+ * read caught while the runtime was still writing them, before the output is reported missing.
+ */
+const MAX_INCOMPLETE_READS = 3;
+/** The statuses of a run that will not change again; only `COMPLETED` has a result. */
+const TERMINAL_RUN_STATUSES: ReadonlySet<string> = new Set([
+  "COMPLETED",
+  "FAILED",
+  "CANCELLED",
+  "TERMINATED",
+  "TIMED_OUT",
+]);
+const RUN_FAILED_CODE = "run.failed";
+const RUN_NOT_FINISHED_CODE = "run.not_finished";
+
+/** What `runAndWait` tells its caller while a run it started is followed. */
+export interface RunAndWaitOptions {
+  /**
+   * Called once with the run's id as soon as `POST /v1/start` acknowledged it, before the wait,
+   * so a caller interrupted while waiting can still find the run. Never called on the blocking
+   * path, whose answer is the finished run.
+   */
+  onStarted?: (runId: string) => void;
+  /** Called with the run's status each time a status read finds it changed, such as `RUNNING`. */
+  onStatus?: (status: string) => void;
+  /** The pause between two status reads, in milliseconds; 2 seconds unless set. */
+  pollIntervalMs?: number;
+  /**
+   * How long to follow a started run before giving up on it, in milliseconds: the blocking
+   * execute's own ceiling, 20 minutes, unless set. The run is not stopped: it keeps going on the
+   * runtime, and the `client.follow_failed` problem names it.
+   */
+  timeoutMs?: number;
+}
+
+/**
+ * What one read of a run's results found: still going, the finished run's result, or a completed
+ * run whose results hold no working memory yet.
+ */
+type RunResultsReading =
+  | { state: "running" }
+  | { state: "completed"; result: DictRunResultExecute }
+  | { state: "incomplete" };
+
+/**
+ * A result artifact handed back by a signed link that could not be downloaded. The next results
+ * read signs a fresh link, so a follow waits it out as it waits out a read that failed. The link,
+ * a bearer capability, is never quoted: only its host.
+ */
+class ArtifactLinkError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "ArtifactLinkError";
+  }
+}
+
+/**
  * How long a runner's handshake is trusted before the client asks again. A runner's
  * blob store and tree limits change only with a deploy, so a client asks once per
  * this span rather than before every request; a refusal that says the answer is
@@ -228,9 +312,12 @@ function outcomeUnknown(runId: string | undefined): Problem {
  * after uploading the blobs a `request.blobs_missing` problem lists, and once after a tree refused
  * as past one of the runner's limits, on a fresh handshake.
  *
- * The durable run-lifecycle (poll a run by id: `getRunStatus` / `getRunResult` /
- * `waitForResult` / `startAndWaitForResult`) is NOT part of this client — it now
- * lives in the Pipelex runtime SDK (`@pipelex/sdk`).
+ * `runAndWait` runs a method and waits for its result on any runner: the blocking `execute`, or,
+ * on the Pipelex Hosted API and on any runner that declines the blocking route, `start` followed
+ * through the hosted run routes (`GET /v1/runs/{id}/status`, then `/results`) until the run ends.
+ * That is all this client does with a run by id. The durable run-lifecycle as a surface of its own
+ * (`getRunStatus` / `getRunResult` / `waitForResult` / `startAndWaitForResult`, progress, artifact
+ * selection, resuming a wait) lives in the Pipelex runtime SDK (`@pipelex/sdk`).
  */
 export class MthdsApiClient implements Runner {
   readonly type: RunnerType = Runners.API;
@@ -547,6 +634,261 @@ export class MthdsApiClient implements Runner {
       runRequestBody(options, files, extensions),
     );
     return this.readResult(route, res, isRunResultStart);
+  }
+
+  // ── Running and waiting, on any runner ─────────────────────────────
+
+  /**
+   * Run a method and wait for its result, on whichever runner the client is configured with, and
+   * return it in the shape `execute` returns:
+   *
+   * - **The Pipelex Hosted API** (the `/v1/version` handshake names `pipelex-hosted`): the run is
+   *   started with `POST /v1/start`, `wait.onStarted` is told its id, its status is read
+   *   (`GET /v1/runs/{id}/status`) until it ends, and its results (`GET /v1/runs/{id}/results`) are
+   *   read into `pipe_output`. The blocking execute is never tried there: the hosted API declines
+   *   it, and its gateway cuts a blocking call at about 30 seconds.
+   * - **Any other runner**: the blocking `POST /v1/execute`. When the runner declines it with a
+   *   `501` `runtime.unsupported` naming `synchronous execution`, which it answers before any run
+   *   exists, the run is started and followed as on the hosted API.
+   *
+   * A start declined with a `501` `runtime.unsupported` naming `asynchronous execution`, as an open
+   * runner on direct orchestration answers, is thrown as it is. A run that ends without a result
+   * throws `RunFailedError` carrying the run's own problem. Once the run is started, every other
+   * failure throws `client.follow_failed` naming the run, its cause the original error: a wait that
+   * outlasts `wait.timeoutMs`, reads that kept failing for `FOLLOW_FAILURE_WINDOW_MS`, a refusal
+   * that will not pass, and a completed run whose output cannot be read. A run is never started a
+   * second time. A handshake that got no answer is thrown and no run is sent;
+   * one that answered no usable version reads as a runner that is not the hosted API.
+   */
+  async runAndWait(
+    options: RunOptions,
+    wait: RunAndWaitOptions = {},
+  ): Promise<DictRunResultExecute> {
+    // The arguments are refused before the handshake, as `execute` and `start` refuse them.
+    assertOneMethodSource(options);
+    assertRunnable(options, buildExtensions(options.extra), "runAndWait");
+    if (await this.isHostedTarget()) return this.startAndFollow(options, wait);
+    try {
+      return await this.execute(options);
+    } catch (err) {
+      if (!declinesCapability(err, SYNCHRONOUS_EXECUTION_CAPABILITY)) throw err;
+      return this.startAndFollow(options, wait);
+    }
+  }
+
+  /**
+   * Whether the handshake names the Pipelex Hosted API. A handshake that got no answer is thrown,
+   * since a run sent to a host that did not answer would wait a second time for the same silence;
+   * any answer that is no usable version reads as another runner.
+   */
+  private async isHostedTarget(): Promise<boolean> {
+    let version: VersionInfo;
+    try {
+      version = await this.handshake();
+    } catch (err) {
+      if (err instanceof ApiTransportError) throw err;
+      return false;
+    }
+    return version.implementation === HOSTED_IMPLEMENTATION;
+  }
+
+  /** Start the run, tell the caller its id, and follow it until it ends. */
+  private async startAndFollow(
+    options: StartOptions,
+    wait: RunAndWaitOptions,
+  ): Promise<DictRunResultExecute> {
+    const { pipeline_run_id: runId } = await this.start(options);
+    wait.onStarted?.(runId);
+    return this.followRun(runId, wait);
+  }
+
+  /**
+   * Read a started run's status until it ends, then its results, until they are read. Once a
+   * terminal status is seen, only the results are read, so a status read can no longer hide a
+   * results read that keeps failing. A failed read whose fault may pass (`waitableFailure`) is
+   * waited out at the pace its answer's `Retry-After` asks for, capped at
+   * `RUN_POLL_MAX_INTERVAL_MS`, for up to `FOLLOW_FAILURE_WINDOW_MS` in a row; any other failure,
+   * and one that outlasts that window or the wait's deadline, throws `client.follow_failed` naming
+   * the run (`stoppedFollowing`). A completed run whose results hold no working memory is read
+   * again up to `MAX_INCOMPLETE_READS` times before it is reported missing.
+   */
+  private async followRun(runId: string, wait: RunAndWaitOptions): Promise<DictRunResultExecute> {
+    const intervalMs = wait.pollIntervalMs ?? RUN_POLL_INTERVAL_MS;
+    const timeoutMs = wait.timeoutMs ?? DEFAULT_REQUEST_TIMEOUT_MS;
+    const deadline = Date.now() + timeoutMs;
+    const paceOf = (retryAfterMs: number): number =>
+      Math.max(intervalMs, Math.min(retryAfterMs, RUN_POLL_MAX_INTERVAL_MS));
+    let lastStatus: string | undefined;
+    // The terminal status, once a status read found one.
+    let ended: string | undefined;
+    let failingSince: number | undefined;
+    let lastFailure: unknown;
+    let incompleteReads = 0;
+    for (;;) {
+      let pauseMs = intervalMs;
+      try {
+        if (ended === undefined) {
+          const read = await this.readRunStatus(runId);
+          failingSince = undefined;
+          lastFailure = undefined;
+          pauseMs = paceOf(read.retryAfterMs);
+          if (read.status !== lastStatus) {
+            lastStatus = read.status;
+            wait.onStatus?.(read.status);
+          }
+          if (TERMINAL_RUN_STATUSES.has(read.status)) ended = read.status;
+        }
+        if (ended !== undefined) {
+          const results = await this.readRunResults(runId, ended);
+          failingSince = undefined;
+          lastFailure = undefined;
+          if (results.state === "completed") return results.result;
+          if (results.state === "incomplete") {
+            if (incompleteReads >= MAX_INCOMPLETE_READS) {
+              throw followFailed(
+                runId,
+                `Run ${runId} completed, but its working memory was not found in its results, so ` +
+                  `it has no output to print. ${resultsAdvice(runId)}`,
+              );
+            }
+            incompleteReads += 1;
+          }
+        }
+      } catch (err) {
+        if (err instanceof RunFailedError) throw err;
+        const retryAfterMs = waitableFailure(err);
+        if (retryAfterMs === undefined) throw stoppedFollowing(runId, ended, err);
+        failingSince ??= Date.now();
+        lastFailure = err;
+        if (Date.now() - failingSince >= FOLLOW_FAILURE_WINDOW_MS) {
+          throw stoppedFollowing(runId, ended, err, FOLLOW_FAILURE_WINDOW_MS / 1000);
+        }
+        pauseMs = paceOf(retryAfterMs);
+      }
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        if (lastFailure !== undefined) throw stoppedFollowing(runId, ended, lastFailure);
+        throw followFailed(
+          runId,
+          ended === undefined
+            ? `Stopped following run ${runId} after ${timeoutMs / 1000} seconds: it has not ` +
+                `ended, and it may still be going on the runtime. ${statusAdvice(runId)}`
+            : `Run ${runId} ended with status ${ended}, but its results were not ready within ` +
+                `${timeoutMs / 1000} seconds. ${resultsAdvice(runId)}`,
+        );
+      }
+      await sleep(Math.min(pauseMs, remaining));
+    }
+  }
+
+  /**
+   * A run's status — `GET /v1/runs/{id}/status`, a hosted run route — and the wait its
+   * `Retry-After` asks for, in milliseconds, `0` when it asks for none.
+   */
+  private async readRunStatus(runId: string): Promise<{ status: string; retryAfterMs: number }> {
+    const route = this.route(
+      "GET",
+      `runs/${encodeURIComponent(runId)}/status`,
+      POLL_REQUEST_TIMEOUT_MS,
+    );
+    const res = await this.send(route);
+    const run = this.readResult<{ status: string }>(route, res, isRunStatusRead);
+    return { status: run.status, retryAfterMs: (retryAfterSeconds(res.headers) ?? 0) * 1000 };
+  }
+
+  /**
+   * A run's results — `GET /v1/runs/{id}/results`, a hosted run route. A `202` and a
+   * `409 run.not_finished` read as a run still going; a `409 run.failed` throws `RunFailedError`;
+   * a `200` is the result; any other answer, a `503` included, is a refused read.
+   */
+  private async readRunResults(runId: string, runStatus: string): Promise<RunResultsReading> {
+    const route = this.route(
+      "GET",
+      `runs/${encodeURIComponent(runId)}/results`,
+      POLL_REQUEST_TIMEOUT_MS,
+    );
+    const res = await this.send(route);
+    if (res.status === 202) return { state: "running" };
+    if (res.status === 409) {
+      const problem = readProblemBody(res.body);
+      if (problem?.code === RUN_NOT_FINISHED_CODE) return { state: "running" };
+      if (problem?.code === RUN_FAILED_CODE) throw runFailedError(runId, runStatus, problem);
+    }
+    const body = this.readResult<Record<string, unknown>>(route, res, isObject);
+    return this.completedRunResult(runId, body);
+  }
+
+  /**
+   * A completed run's results in the shape `execute` returns: the working memory as `pipe_output`,
+   * beside the run's id, and every other artifact of the results, the main stuff, the graph and
+   * the usage among them, as the result's extension fields. A working memory the read handed back
+   * by reference, because inline it would have taken the body past the gateway's limit, is fetched
+   * from its signed link. A read that found no working memory at all is `incomplete`.
+   */
+  private async completedRunResult(
+    runId: string,
+    body: Record<string, unknown>,
+  ): Promise<RunResultsReading> {
+    const { working_memory: inlineMemory, artifact_links: rawLinks, ...artifacts } = body;
+    delete artifacts.pipeline_run_id;
+    delete artifacts.pipe_output;
+    const links = isObject(rawLinks) ? { ...rawLinks } : undefined;
+    let workingMemory: unknown = inlineMemory ?? null;
+    const memoryLink = links?.working_memory;
+    if (workingMemory === null && isObject(memoryLink) && typeof memoryLink.url === "string") {
+      workingMemory = await this.fetchArtifactLink(runId, "working memory", memoryLink.url);
+      delete links!.working_memory;
+    }
+    if (workingMemory === null) return { state: "incomplete" };
+    const result: DictRunResultExecute = {
+      ...artifacts,
+      ...(links !== undefined && Object.keys(links).length > 0 ? { artifact_links: links } : {}),
+      pipeline_run_id: runId,
+      pipe_output: {
+        working_memory: workingMemory as DictRunResultExecute["pipe_output"]["working_memory"],
+        pipeline_run_id: runId,
+      },
+    };
+    return { state: "completed", result };
+  }
+
+  /**
+   * One result artifact fetched from the signed link a results read handed back: a plain `GET`
+   * with no credential, since the link authorizes itself and points at an object store rather than
+   * the API. Every fault throws `ArtifactLinkError`, which a follow waits out, since the next
+   * results read signs a fresh link. No error quotes the link, a bearer capability; only its host.
+   */
+  private async fetchArtifactLink(runId: string, artifact: string, url: string): Promise<unknown> {
+    let host: string;
+    try {
+      host = new URL(url).host;
+    } catch {
+      throw new ArtifactLinkError(`the link to run ${runId}'s ${artifact} is not a URL`);
+    }
+    const failed = (why: string): ArtifactLinkError =>
+      new ArtifactLinkError(
+        `run ${runId}'s ${artifact}, handed back by a signed link, could not be downloaded ` +
+          `from ${host} (${why})`,
+      );
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), BLOB_UPLOAD_TIMEOUT_MS);
+    let status: number;
+    let text: string;
+    try {
+      const response = await fetch(url, { method: "GET", signal: controller.signal });
+      status = response.status;
+      text = await response.text();
+    } catch (err) {
+      throw failed(
+        controller.signal.aborted ? "timed out" : (networkErrorCode(err) ?? "network error"),
+      );
+    } finally {
+      clearTimeout(timer);
+    }
+    if (status < 200 || status >= 300) throw failed(`it answered ${status}`);
+    const reading = parseResultBody(text);
+    if (!reading.ok) throw failed("its body is not JSON");
+    return reading.value;
   }
 
   /**
@@ -1017,6 +1359,135 @@ function isVerdict(value: unknown): boolean {
   return Array.isArray(value.errors) && value.errors.every(isProblemItem);
 }
 
+/** The base of a run's status read: the run's status, a string such as `RUNNING`. */
+function isRunStatusRead(value: unknown): boolean {
+  return isObject(value) && typeof value.status === "string" && value.status !== "";
+}
+
+/** Whether `err` is a `501` `runtime.unsupported` naming `capability`, a route the runtime declines. */
+function declinesCapability(err: unknown, capability: string): boolean {
+  return (
+    err instanceof ApiResponseError &&
+    err.status === 501 &&
+    err.code === "runtime.unsupported" &&
+    err.problem.params?.capability === capability
+  );
+}
+
+/** What an answer that carries no problem document reads as (`readAnswer`). */
+const UNREADABLE_ANSWER_CODE = "client.response_unreadable";
+
+/**
+ * The pause in milliseconds a failed read of a run asks for, when it is one a follow waits out, or
+ * `undefined` when it is not. A read creates nothing, so reading again is safe whenever the fault
+ * may pass: no answer at all, a gateway's or a degraded runtime's `502`, `503` or `504`, any problem
+ * whose `retry` is `yes`, a `429` unless the runtime's own problem says `retry: no` (a rate limit
+ * passes, a used-up quota such as `account.quota_exhausted` does not; a gateway's bare `429`, which
+ * carries no problem and so reads as `client.response_unreadable` with `retry: no`, passes too), and
+ * a signed link that could not be downloaded. The pause is the problem's `retry_after`, which the answer's `Retry-After` fills
+ * beside a `retry` of `yes` (`readAnswer`), else none.
+ */
+function waitableFailure(err: unknown): number | undefined {
+  if (err instanceof ApiTransportError || err instanceof ArtifactLinkError) return 0;
+  if (!(err instanceof ApiResponseError)) return undefined;
+  const passes =
+    err.retry === "yes" ||
+    [502, 503, 504].includes(err.status) ||
+    (err.status === 429 && (err.retry !== "no" || err.code === UNREADABLE_ANSWER_CODE));
+  return passes ? (err.retryAfter ?? 0) * 1000 : undefined;
+}
+
+/** What a reader does about a run whose output the client could not read. */
+function resultsAdvice(runId: string): string {
+  return (
+    `Its results stay on the runtime under that id: read them from ` +
+    `GET /v1/runs/${runId}/results rather than run the method again.`
+  );
+}
+
+/** What a reader does about a run the client stopped following before it ended. */
+function statusAdvice(runId: string): string {
+  return (
+    `Read GET /v1/runs/${runId}/status to see where it stands, and its results once it has ` +
+    `ended, rather than run the method again.`
+  );
+}
+
+/**
+ * The error of a follow that stopped on `err`: `client.follow_failed` naming the run, its message
+ * saying whether the run had ended and what to do, `err` its cause. The sentence quoted from `err`
+ * is its problem's sentence alone, never its next step, since the next step of a refused read, such
+ * as a rate limit's "send the request again", would invite starting the run a second time. An
+ * error that already is `client.follow_failed` is returned as it is.
+ */
+function stoppedFollowing(
+  runId: string,
+  ended: string | undefined,
+  err: unknown,
+  windowSeconds?: number,
+): ProblemError {
+  if (err instanceof ProblemError && err.code === "client.follow_failed") return err;
+  // Without its closing period, which the sentences below supply.
+  const said = (
+    err instanceof ProblemError
+      ? problemSentence(err.problem)
+      : err instanceof Error
+        ? err.message
+        : String(err)
+  ).replace(/[.\s]+$/, "");
+  const why =
+    windowSeconds === undefined
+      ? said
+      : `reads of it kept failing for ${windowSeconds} seconds, the last with: ${said}`;
+  let message: string;
+  if (ended === "COMPLETED") {
+    message = `Run ${runId} completed, but its output could not be read: ${why}. ${resultsAdvice(runId)}`;
+  } else if (ended !== undefined) {
+    message =
+      `Run ${runId} ended with status ${ended}, but why could not be read: ${why}. ` +
+      `Read GET /v1/runs/${runId}/status for its problem rather than run the method again.`;
+  } else {
+    message =
+      `Stopped following run ${runId}: ${why}. The run may still be going on the runtime. ` +
+      statusAdvice(runId);
+  }
+  return followFailed(runId, message, err);
+}
+
+/** `client.follow_failed` naming the run, as its parameter and as the problem's member. */
+function followFailed(runId: string, message: string, cause?: unknown): ProblemError {
+  return new ProblemError(
+    buildProblem(
+      "client.follow_failed",
+      { pipeline_run_id: runId },
+      { pipeline_run_id: runId, extra: { message } },
+    ),
+    cause === undefined ? undefined : { cause },
+  );
+}
+
+/**
+ * The error of a run that ended without a result, read from the runtime's `409 run.failed`: the
+ * run's own problem, which that answer nests as `run_error`, else the `run.failed` problem itself,
+ * either naming the run as its `pipeline_run_id` member. The status is the one the answer names,
+ * else the one the status read found.
+ */
+function runFailedError(runId: string, readStatus: string, problem: Problem): RunFailedError {
+  const named = problem.params?.run_status;
+  const runStatus = typeof named === "string" && named !== "" ? named : readStatus;
+  const nested = problem.run_error;
+  const base = isProblem(nested) ? nested : problem;
+  return new RunFailedError(
+    { ...base, pipeline_run_id: base.pipeline_run_id ?? runId },
+    { runId, runStatus },
+  );
+}
+
+/** Wait `ms` milliseconds. */
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 /** The base of `GET /models`'s result: the list of models. */
 function isModelDeck(value: unknown): boolean {
   return isObject(value) && Array.isArray(value.models);
@@ -1066,7 +1537,7 @@ function buildExtensions(
 function assertRunnable(
   options: RunOptions,
   extensions: Record<string, unknown>,
-  verb: "execute" | "start",
+  verb: "execute" | "start" | "runAndWait",
 ): void {
   if (!options.pipe_code && !hasMethodSource(options) && Object.keys(extensions).length === 0) {
     throw argumentInvalid(

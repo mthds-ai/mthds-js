@@ -60,13 +60,15 @@ src/problems/                 the protocol's problem document, coded from the co
   build.ts / read.ts          building a problem from the registry, and reading an answer as its problem
   render.ts / errors.ts       the Markdown and plain-line renderings, and ProblemError
 src/runners/api/
-  client.ts                   MthdsApiClient — IS the api runner: implements Runner (protocol + health), plus pipeIo
-                              and the blob routes (findMissingBlobs, uploadBlob) a tree sent by hash needs
+  client.ts                   MthdsApiClient — IS the api runner: implements Runner (protocol + health), plus pipeIo,
+                              the blob routes (findMissingBlobs, uploadBlob) a tree sent by hash needs, and runAndWait,
+                              which starts and follows a run on the Pipelex Hosted API and executes it elsewhere
   tree-sending.ts             the inline-or-by-hash choice, the runner's announced tree limits, the two maps — pure
   models.ts                   DictStuff/DictWorkingMemory/DictPipeOutput + DictRunResultExecute (default binding) — the
                               Pipelex /v1/validate narrowing (PipelexValidationResult) lives in @pipelex/sdk
   exceptions.ts               ApiResponseError (an answer read as its problem), RunStillRunningError (a 202 on execute),
-                              ApiTransportError (no answer), MalformedBlobsAnswerError — each a ProblemError — and
+                              RunFailedError (a followed run that ended without a result), ApiTransportError (no
+                              answer), MalformedBlobsAnswerError — each a ProblemError — and
                               BlobUploadError, a PipelineRequestError carrying no problem yet
   transport.ts                whether a transport failure proves the request never left
 src/runners/pipelex/
@@ -97,7 +99,7 @@ The package's entry points differ in what they drag into a bundler's graph:
 
 The top-level barrel can't be imported from a client bundle: re-exporting `MthdsApiClient` drags `config/ → node:fs` into the graph, which a bundler like Turbopack cannot externalize — even for a consumer that only wanted an error class for an `instanceof` check (a Next.js client component classifying a Server Action rejection is the motivating case).
 
-So `mthds/errors` re-exports only the exception classes — `ApiResponseError`, `ApiTransportError`, `RunStillRunningError`, `ProblemError` and the protocol base `PipelineRequestError` — and the problem module they carry. Its graph is `protocol/exceptions` (zero imports), `problems/` (importing only itself and `protocol/exceptions`) and `runners/api/exceptions` (importing only those), so it carries no `node:fs` and survives a browser/client bundler. Client-reachable code imports error classes from here; server code that needs the client keeps importing `MthdsApiClient` from `mthds`. The two error sets cannot drift — both re-export from the same source modules.
+So `mthds/errors` re-exports only the exception classes — `ApiResponseError`, `ApiTransportError`, `RunStillRunningError`, `RunFailedError`, `ProblemError` and the protocol base `PipelineRequestError` — and the problem module they carry. Its graph is `protocol/exceptions` (zero imports), `problems/` (importing only itself and `protocol/exceptions`) and `runners/api/exceptions` (importing only those), so it carries no `node:fs` and survives a browser/client bundler. Client-reachable code imports error classes from here; server code that needs the client keeps importing `MthdsApiClient` from `mthds`. The two error sets cannot drift — both re-export from the same source modules.
 
 See [errors.md](./errors.md) for the problem document, each class, how the client reads every answer, and how to classify an error in client code.
 
@@ -173,11 +175,11 @@ In the constructor, an explicitly-passed `apiKey` wins over `MTHDS_API_KEY` from
 There is one class, not a client wrapped by a runner. `MthdsApiClient implements Runner`:
 
 - **`pipelex-studio`** instantiates it directly and uses its protocol subset (`execute`, `start`, `validate`, `version`).
-- **The CLI** gets it via `createRunner('api')`, which wires the config-derived base URL + token, and uses the full `Runner` surface (protocol + `health`) and `pipeIo`.
+- **The CLI** gets it via `createRunner('api')`, which wires the config-derived base URL + token, and uses the full `Runner` surface (protocol + `health`), `pipeIo`, and `runAndWait` for `mthds run pipe` and `mthds run bundle`.
 
 ## Run lifecycle lives in `@pipelex/sdk`
 
-`mthds-js` implements the protocol's `start` (`POST /v1/start`), which hands back the authoritative `pipeline_run_id`. The **durable run-lifecycle** — polling a run by id until it reaches a terminal state — is a hosted-API extension, not part of `MTHDSProtocol`, and lives in the Pipelex runtime SDK (`@pipelex/sdk`). That keeps this package scoped to the protocol surface. See [run-lifecycle.md](./run-lifecycle.md).
+`mthds-js` implements the protocol's `start` (`POST /v1/start`), which hands back the authoritative `pipeline_run_id`. The **durable run-lifecycle** — polling a run by id until it reaches a terminal state — is a hosted-API extension, not part of `MTHDSProtocol`, and lives in the Pipelex runtime SDK (`@pipelex/sdk`). That keeps this package scoped to the protocol surface. The one exception is `runAndWait`, which follows the runs it starts itself through the hosted status and results routes, because the Pipelex Hosted API declines the blocking `execute` and `mthds run` must still run a method there; it is not on `MTHDSProtocol` either. See [run-lifecycle.md](./run-lifecycle.md).
 
 ## See also
 

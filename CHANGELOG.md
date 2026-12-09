@@ -1,5 +1,19 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`MthdsApiClient.runAndWait`**: runs a method and waits for its result on any runner, returning what `execute` returns. On the Pipelex Hosted API (a `/v1/version` naming `pipelex-hosted`) it starts the run with `POST /v1/start`, calls `onStarted` with its id, follows `GET /v1/runs/{id}/status` until the run ends and reads `GET /v1/runs/{id}/results` into `pipe_output`; on any other runner it calls the blocking `execute`, and starts and follows the run instead when that runner declines `execute` with a `501` `runtime.unsupported` naming `synchronous execution`. A read of the followed run that fails with a fault that may pass, such as a rate limit or a `503`, is read again at the pace its `Retry-After` asks for, for up to two minutes. A followed run that ends without a result throws the new `RunFailedError`, exported from `mthds` and `mthds/errors`, carrying the run's own problem, and every other failure after the start throws `client.follow_failed` naming the run, with the original error as its cause; a used-up quota (`account.quota_exhausted`) is not waited out.
+
+### Changed
+
+- **`mthds run pipe` and `mthds run bundle` on the API runner start and follow a hosted run**: on the Pipelex Hosted API, which declines the blocking `POST /v1/execute`, both commands now start the run, print `Run <id> started.` once the start is acknowledged, wait for it to end and print its output as before, where they exited 1; on any other runner they keep the blocking execute. A run that fails, is cancelled, terminated or times out exits 1 with the run's own problem; a wait that gives up, after 20 minutes or two minutes of failing reads, or a completed run whose output cannot be read, exits 1 with `client.follow_failed` naming the run and where to read it, its spinner stopping with `Stopped waiting for run <id>.` rather than `Run failed.`.
+
+### Fixed
+
+- **`mthds run` on the API runner ends as cancelled when it is interrupted while it waits**: behind its spinner, Ctrl-C ended the CLI with status 0, recorded as a success, and SIGTERM left it running, the spinner printing "Canceled"; while it waits for the run, Ctrl-C (or Escape, which the spinner also treats as cancelling) now exits with status 130 and SIGTERM with 143, both recorded as cancelled, and a hosted run being followed keeps going on the runtime under the id the CLI printed. Nothing else listens for SIGTERM, so every other command, `mthds-agent`'s included, still dies of it as Node does.
+
 ## [v0.40.0] - 2026-12-08
 
 ### Added

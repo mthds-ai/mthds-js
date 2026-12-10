@@ -173,11 +173,13 @@ export interface ChoiceOption {
  * chain, nearer declaration winning, then the site layer (a structure field's
  * or an input slot's own `hints`) over the concept layer — so a consumer reads
  * one map and walks nothing. Everything well-formed rides it, unknown keys and
- * unknown words included. This version of the standard defines three keys —
- * `intent`, `role` (on a top-level field) and `part` (on a nested field) — whose
- * words `./intent_hints.ts` names for a consumer reading a hint by name; nothing
- * checks a map against them, so a word from a later version still type-checks
- * as a string. Only a text-valued node's `intent` is an input to kind
+ * unknown words included. Of the hint keys this version of the standard
+ * defines, the value keys belong on a node — `intent`, `role` (on a top-level
+ * field) and `part` (on a nested field) — while the pipe keys, `stage`, `task`,
+ * `focus` and `stakes`, belong in a pipe's own `hints`, not on a value. The words
+ * of every key are named in `./intent_hints.ts` for a consumer reading a hint by
+ * name; nothing checks a map against them, so a word from a later version still
+ * type-checks as a string. Only a text-valued node's `intent` is an input to kind
  * assignment (`prose`, `code` and `question` yield `prose`; `label` and
  * `identifier` yield `text`), never a second answer competing with it; `role`
  * and `part` never change a kind. Hints are non-normative and a renderer that

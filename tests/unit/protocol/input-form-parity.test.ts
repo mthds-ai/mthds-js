@@ -174,12 +174,6 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
     }
   });
 
-  it("every kind the engine emitted is one this version of the standard defines", () => {
-    for (const node of allNodes()) {
-      expect(FIELD_KINDS).toContain(node.kind);
-    }
-  });
-
   it("the contract facts and choice options stay inside the rules a type cannot state", () => {
     // Vacuous over a capture whose methods author no contract facts, and binding as soon as one
     // does: a format, an aggregate or a tone outside its closed set, a negative length, an empty

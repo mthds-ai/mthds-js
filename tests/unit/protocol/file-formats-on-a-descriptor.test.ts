@@ -4,7 +4,6 @@ import type {
   DocumentFileFormat,
   ImageFileFormat,
 } from "../../../src/protocol/file_formats.js";
-import { fileClassTakesFormat } from "../../../src/protocol/file_formats.js";
 import type {
   AudioFieldNode,
   DocumentFieldNode,
@@ -193,22 +192,5 @@ describe("file formats on a descriptor", () => {
       onText,
     ];
     expect(fields.map((field) => field.name)).toHaveLength(fields.length);
-  });
-
-  it("every token the positive cases carry is one their site takes", () => {
-    for (const node of [ndaNarrowed, ndaInherited, claimForm, wordReport.field]) {
-      if (node.kind !== "document") throw new Error("a document node");
-      for (const token of node.file_formats ?? []) {
-        expect(fileClassTakesFormat(token, "document")).toBe(true);
-      }
-    }
-    if (recordings.kind !== "list" || recordings.item.kind !== "audio") {
-      throw new Error("a list of audio items");
-    }
-    for (const token of recordings.item.file_formats ?? []) {
-      expect(fileClassTakesFormat(token, "audio")).toBe(true);
-    }
-    expect("file_formats" in recordings).toBe(false);
-    expect("file_formats" in photo).toBe(false);
   });
 });

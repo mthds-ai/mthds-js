@@ -58,12 +58,15 @@
  *
  * Every node inside an output carries the contract facts of its field exactly
  * as under an input — the bounds and lengths, `pattern` and `format`, the
- * effective `unit`, `aggregate`, `examples`, and an `enum` node's `options` —
- * so a result view shows a number with a `unit` as money or a percentage, a
- * column whose field declares an `aggregate` with its total, and a status by
- * its option's label and tone. The output node itself is no slot, so it
- * carries only what its concept states, such as the unit of a concept refining
- * `native.Number`; facts written on input slots never reach it. The `part` of
+ * effective `unit`, `aggregate`, `examples`, the effective `file_formats` of a
+ * file node (MTHDS standard `11.2.0`), and an `enum` node's `options` — so a
+ * result view shows a number with a `unit` as money or a percentage, a column
+ * whose field declares an `aggregate` with its total, and a status by its
+ * option's label and tone. The output node itself is no slot, so it carries
+ * only what its concept states: the unit of a concept refining
+ * `native.Number`, and the effective file formats of a file-valued concept
+ * that declares them, so a consumer can tell that a step's output is a Word
+ * document before any run. Facts written on input slots never reach it. The `part` of
  * each field rides that field's `hints`, which is where a result view finds
  * the anatomy of a record (`PART_WORDS` in `./intent_hints.ts`); a `role` means
  * nothing on an output. The node types are shared, so none of this needs a

@@ -227,6 +227,7 @@ Every request carries a `User-Agent` header (`mthds-js/<version> node/<version> 
 
 ```typescript
 const client = new MthdsApiClient({
+  baseUrl: "https://api.pipelex.com",
   apiKey: "your-api-key",
   appInfo: { name: "acme-invoicer", version: "1.4.0", url: "https://acme.example" },
 });

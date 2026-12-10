@@ -66,7 +66,7 @@ This `api-key` is the HTTP runner's own. It is not the `PIPELEX_API_KEY` that `m
 
 ### Self-hosted
 
-Boot a bare runner, then point at it — no key needed. A runner on this machine's port 8081 is the default base URL, so the second line only matters for another host or port:
+Boot a bare runner, then point at it — no key needed. The `base-url` line also overrides a base URL saved earlier, such as the hosted one above; with nothing saved, a runner on this machine's port 8081 is already the default:
 
 ```bash
 mthds config set runner api

@@ -785,17 +785,17 @@ mthds-agent runner setup api --api-key <key> [--base-url <url>]
 | Option | Type | Required | Description |
 |---|---|---|---|
 | `--api-key <key>` | string | yes | API key for the Pipelex API |
-| `--base-url <url>` | string | no | API base URL — host only, no version prefix (defaults to `http://localhost:8081` if omitted) |
+| `--base-url <url>` | string | no | API base URL — host only, no version prefix. Optional: when omitted, the configured base URL is kept (`http://localhost:8081` if none is set) |
 
 The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). The command answers as `mthds-agent config set api-key` does, with the key masked.
 
 **Examples:**
 
 ```bash
-# Hosted (defaults)
-mthds-agent runner setup api --api-key sk-my-api-key
+# Pipelex Hosted API
+mthds-agent runner setup api --api-key sk-my-api-key --base-url https://api.pipelex.com
 
-# Self-hosted bare runner
+# Self-hosted bare runner on this machine (the default base URL)
 mthds-agent runner setup api --api-key sk-my-api-key --base-url http://localhost:8081
 ```
 

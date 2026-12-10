@@ -22,6 +22,7 @@ import type { ShownConfigValue } from "../../config/secrets.js";
 import { RUNNER_NAMES } from "../../runners/types.js";
 import type { RunnerType } from "../../runners/types.js";
 import { NO_BASE_URL_FOR_KEY_MESSAGE } from "../../runners/api/client.js";
+import { readConfigFile } from "../../config/config-file.js";
 import type { ConfigKey } from "../../config/config.js";
 
 /** A shown value's members: `value`, and `masked: true` only when a secret of it was hidden. */
@@ -84,12 +85,13 @@ export async function agentConfigSet(cliKey: string, value: string): Promise<voi
 /**
  * `mthds-agent runner setup api`: save the API key, and the base URL when one is given, then
  * answer once with both settings as `config list` shows them. Nothing is written when the base URL
- * is invalid, or when none is given and none is set, since the API runner never sends a key to the
- * default base URL.
+ * is invalid, or when none is given and the config file holds none, since the API runner never
+ * sends a key to the default base URL. A shell's `MTHDS_BASE_URL` does not count: it is not saved,
+ * as the interactive `mthds runner setup api` holds too.
  */
 export async function agentRunnerSetupApi(apiKey: string, baseUrl?: string): Promise<void> {
   if (baseUrl === undefined) {
-    if (getConfigValue("baseUrl").source === "default") {
+    if (!("MTHDS_BASE_URL" in readConfigFile())) {
       agentError(
         agentProblem(
           "client.not_configured",

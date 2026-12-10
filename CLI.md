@@ -785,9 +785,9 @@ mthds-agent runner setup api --api-key <key> [--base-url <url>]
 | Option | Type | Required | Description |
 |---|---|---|---|
 | `--api-key <key>` | string | yes | API key for the Pipelex API |
-| `--base-url <url>` | string | no | API base URL — host only, no version prefix. Optional: when omitted, the configured base URL is kept. With none set, the command refuses (`client.not_configured`, `base_url`) and saves nothing, since the key is never sent to the default `http://localhost:8081` |
+| `--base-url <url>` | string | no | API base URL — host only, no version prefix. Optional: when omitted, the base URL saved in `~/.mthds/config` is kept. With none saved, the command refuses (`client.not_configured`, `base_url`) and saves nothing, since the key is never sent to the default `http://localhost:8081`; an `MTHDS_BASE_URL` in the shell does not count, as it is not saved |
 
-The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). Without `--base-url` and with no base URL set, the command refuses with `client.not_configured` naming `base_url` and saves nothing, since the API runner never sends a key to the default base URL; an invalid `--base-url` is refused as `config set base-url` refuses it, and nothing is saved either. The command answers once, as `{"success": true, "config": [...]}` with the `base-url` and `api-key` entries as `config list` shows them, the key masked.
+The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). Without `--base-url` and with no base URL saved in the config file (an `MTHDS_BASE_URL` in the shell does not count), the command refuses with `client.not_configured` naming `base_url` and saves nothing, since the API runner never sends a key to the default base URL; an invalid `--base-url` is refused as `config set base-url` refuses it, and nothing is saved either. The command answers once, as `{"success": true, "config": [...]}` with the `base-url` and `api-key` entries as `config list` shows them, the key masked.
 
 **Examples:**
 

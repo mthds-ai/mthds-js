@@ -153,10 +153,12 @@ export async function installMethod(options: {
     const versionStr = ver ? `${ver.implementation} ${ver.implementation_version}` : "unknown";
     healthSpinner.stop(`Runner ${chalk.bold(runner.type)} is healthy (${versionStr})`);
   } catch (err) {
-    // The client's messages never quote the API key, and mask a base URL's credentials.
+    // The reason's first line only: a runner's error can carry a whole tool output, such as
+    // pipelex doctor's. The API client's own refusals never quote the API key.
     healthSpinner.stop("Runner not available.");
+    const reason = (err instanceof Error ? err.message : String(err)).split("\n", 1)[0];
     p.log.warning(
-      `Runner not available — skipping pipe validation: ${err instanceof Error ? err.message : String(err)}\n` +
+      `Runner not available — skipping pipe validation: ${reason}\n` +
         `  Set up a runner with: ${chalk.cyan("npx mthds runner setup pipelex")}`,
     );
     runner = null;

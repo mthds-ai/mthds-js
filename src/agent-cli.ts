@@ -425,7 +425,7 @@ runnerSetup
   .requiredOption("--api-key <key>", "API key for the Pipelex API")
   .option(
     "--base-url <url>",
-    "API base URL — host only, no version prefix (optional; when omitted, the configured base URL is kept, and with none set the command refuses and saves nothing, since the key is never sent to the default http://localhost:8081)",
+    "API base URL — host only, no version prefix (optional; when omitted, the base URL saved in ~/.mthds/config is kept, and with none saved the command refuses and saves nothing, since the key is never sent to the default http://localhost:8081; an MTHDS_BASE_URL in the shell does not count, as it is not saved)",
   )
   .exitOverride()
   .action(async (options: { apiKey: string; baseUrl?: string }) => {

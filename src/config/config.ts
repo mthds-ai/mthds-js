@@ -22,8 +22,8 @@ export { parseDotenv, serializeDotenv };
 export interface MthdsConfig {
   runner: RunnerType;
   /**
-   * API base URL — host only, NO version prefix (e.g. `https://api.pipelex.com`
-   * or `http://localhost:8081`). Every endpoint composes as
+   * API base URL — host only, NO version prefix (e.g. `http://localhost:8081`
+   * or `https://api.pipelex.com`). Every endpoint composes as
    * `{baseUrl}/v1/{endpoint}`; `/health` resolves to the origin root.
    */
   baseUrl: string;
@@ -61,8 +61,12 @@ const FILE_KEYS: Record<keyof MthdsConfig, string> = {
   updateCheck: "MTHDS_UPDATE_CHECK",
 };
 
-/** Hosted default — host only; endpoints compose as `{base}/v1/{endpoint}`. */
-export const DEFAULT_BASE_URL = "https://api.pipelex.com";
+/**
+ * Default base URL — a local runner on Pipelex's runner port, so the open standard's SDK names no
+ * hosted service by default. Host only; endpoints compose as `{base}/v1/{endpoint}`. The one
+ * source of the default: the API client's `DEFAULT_API_BASE_URL` is this value.
+ */
+export const DEFAULT_BASE_URL = "http://localhost:8081";
 
 /** Defaults */
 const DEFAULTS: MthdsConfig = {

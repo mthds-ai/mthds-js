@@ -2,7 +2,8 @@ import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { MthdsApiClient } from "../../../src/runners/api/client.js";
+import { DEFAULT_API_BASE_URL, MthdsApiClient } from "../../../src/runners/api/client.js";
+import { DEFAULT_BASE_URL } from "../../../src/config/config.js";
 import {
   ApiResponseError,
   ApiTransportError,
@@ -95,7 +96,12 @@ afterEach(() => {
 });
 
 describe("MthdsApiClient constructor", () => {
-  it("defaults to the hosted base URL when nothing is configured", async () => {
+  it("shares one default base URL with the config: a local runner on port 8081", () => {
+    expect(DEFAULT_API_BASE_URL).toBe("http://localhost:8081");
+    expect(DEFAULT_API_BASE_URL).toBe(DEFAULT_BASE_URL);
+  });
+
+  it("defaults to a local runner on http://localhost:8081 when nothing is configured", async () => {
     const originalUrl = process.env.MTHDS_BASE_URL;
     delete process.env.MTHDS_BASE_URL;
     try {
@@ -105,7 +111,7 @@ describe("MthdsApiClient constructor", () => {
         .mockResolvedValue(jsonResponse(200, RUN_RESULT));
       await client.execute({ pipe_code: "p" });
       expect(fetchSpy).toHaveBeenCalledWith(
-        "https://api.pipelex.com/v1/execute",
+        "http://localhost:8081/v1/execute",
         expect.objectContaining({ method: "POST" }),
       );
     } finally {

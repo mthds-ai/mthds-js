@@ -6,8 +6,8 @@ The `pipelex` runner can reach the hosted API too, by another route: pipelex exe
 
 There are two common targets, and the same `MthdsApiClient` and `mthds` CLI drive both:
 
-- **Pipelex Hosted API** — the managed runner at `https://api.pipelex.com` (the default). Authenticated, with durable runs.
-- **Self-hosted** — a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner you boot yourself (source-available under the Elastic License 2.0, stateless).
+- **Self-hosted** — a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner you boot yourself (source-available under the Elastic License 2.0, stateless). It listens on port 8081, so the default base URL, `http://localhost:8081`, reaches one running on this machine.
+- **Pipelex Hosted API** — the managed runner at `https://api.pipelex.com`. Authenticated, with durable runs. It is never the default: set the base URL to reach it.
 
 The MTHDS Protocol surface is identical on both. The only things that change are the **base URL** and whether you need a key.
 
@@ -27,7 +27,7 @@ There is a single configuration pair. The base URL is the **host only — no ver
 
 | Config key | Env var | Default |
 |---|---|---|
-| `base-url` | `MTHDS_BASE_URL` | `https://api.pipelex.com` |
+| `base-url` | `MTHDS_BASE_URL` | `http://localhost:8081` |
 | `api-key` | `MTHDS_API_KEY` | (empty) |
 
 So `execute` hits `<base>/v1/execute`, `validate` hits `<base>/v1/validate`, and so on. `/health` is the exception — it is origin-level, resolving to `<scheme>://<host>/health`, not under `/v1`.
@@ -42,7 +42,7 @@ The key is a secret, and nothing either CLI prints shows it whole: `config set`,
 
 | | Pipelex Hosted API | Self-hosted bare runner |
 |---|---|---|
-| Base URL | `https://api.pipelex.com` (default) | your host, e.g. `http://localhost:8081` |
+| Base URL | `https://api.pipelex.com` | your host, e.g. `http://localhost:8081` (the default) |
 | API key | required | optional (anonymous is fine) |
 | Protocol surface (`execute` / `start` / `validate` / `models` / `version`) | ✅ | ✅ |
 | Blocking `POST /v1/execute` | declined (`501` `runtime.unsupported`, capability `synchronous execution`) | ✅ — bounded by your reverse proxy |
@@ -52,7 +52,7 @@ The key is a secret, and nothing either CLI prints shows it whole: `config set`,
 
 ## Setup
 
-### Hosted (default)
+### Hosted
 
 ```bash
 mthds config set runner api          # switch from the local pipelex runner to the HTTP runner
@@ -66,7 +66,7 @@ This `api-key` is the HTTP runner's own. It is not the `PIPELEX_API_KEY` that `m
 
 ### Self-hosted
 
-Boot a bare runner, then point at it — no key needed:
+Boot a bare runner, then point at it — no key needed. A runner on this machine's port 8081 is the default base URL, so the second line only matters for another host or port:
 
 ```bash
 mthds config set runner api
@@ -141,7 +141,7 @@ const selfHosted = new MthdsApiClient({
 });
 ```
 
-With no options, the constructor reads `MTHDS_BASE_URL` and `MTHDS_API_KEY` from the environment, falling back to the hosted default.
+With no options, the constructor reads `MTHDS_BASE_URL` and `MTHDS_API_KEY` from the environment, falling back to `DEFAULT_API_BASE_URL`, `http://localhost:8081`.
 
 ## See also
 

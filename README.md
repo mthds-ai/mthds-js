@@ -158,16 +158,16 @@ The two runners keep their keys apart. The API runner reads its `api-key` (`MTHD
 
 There is ONE base URL — the host only, with no version prefix. The SDK composes every endpoint as `{base}/v1/{endpoint}`:
 
-- **`base-url`** — Pipelex Hosted API: `https://api.pipelex.com` (the default). Self-hosted: `http://localhost:8081` (a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner).
+- **`base-url`** — Self-hosted: `http://localhost:8081` (the default: a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner on this machine, on its default port). Pipelex Hosted API: `https://api.pipelex.com`.
 
 You can also set values directly:
 
 ```bash
 mthds config set api-key YOUR_KEY
-# Pipelex Hosted API (default):
-mthds config set base-url https://api.pipelex.com
-# Self-hosted bare runner:
+# Self-hosted bare runner (the default):
 mthds config set base-url http://localhost:8081
+# Pipelex Hosted API:
+mthds config set base-url https://api.pipelex.com
 ```
 
 Configuration is stored in `~/.mthds/config` and shared between mthds-js and mthds-python.
@@ -241,7 +241,7 @@ Instead of passing options to the constructor, you can set environment variables
 
 | Variable | Description |
 |----------|-------------|
-| `MTHDS_BASE_URL` | API base URL — host only, no version prefix (default `https://api.pipelex.com`) |
+| `MTHDS_BASE_URL` | API base URL — host only, no version prefix (default `http://localhost:8081`) |
 | `MTHDS_API_KEY` | API authentication token |
 
 ```typescript

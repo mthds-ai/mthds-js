@@ -361,7 +361,7 @@ Configuration values are resolved in this order: **environment variables > confi
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `runner` | `MTHDS_RUNNER` | `pipelex` | Default runner (`api` or `pipelex`) |
-| `base-url` | `MTHDS_BASE_URL` | `https://api.pipelex.com` | API base URL — host only, no version prefix; endpoints compose as `{base}/v1/{endpoint}` |
+| `base-url` | `MTHDS_BASE_URL` | `http://localhost:8081` | API base URL — host only, no version prefix; endpoints compose as `{base}/v1/{endpoint}` |
 | `api-key` | `MTHDS_API_KEY` | (empty) | The API runner's authentication key. The pipelex runner never reads it: pipelex's hosted runs use `PIPELEX_API_KEY`, which [`mthds login`](#login) saves |
 | `telemetry` | `DISABLE_TELEMETRY`, `PIPELEX_USAGE_STATS`, `DO_NOT_TRACK` | `0` | Whether [usage statistics](#telemetry) are on. It reads and writes the machine's shared choice in `~/.mthds/usage-stats/`, never `~/.mthds/config`. `config set telemetry false` (or `0`, `no`, `off`) turns statistics off for every tool, as `mthds telemetry disable` does, and `true` (or `1`, `yes`, `on`) turns them back on, as `mthds telemetry enable` does. `config get telemetry` answers in the `DISABLE_TELEMETRY` encoding, `1` meaning off: from `env` while a variable keeps them off, from `file` while the machine's choice or a legacy `DISABLE_TELEMETRY=1` in `~/.mthds/config` does |
 
@@ -447,7 +447,7 @@ mthds runner setup <name>
 |---|---|---|---|
 | `name` | string | yes | Runner name (`api` or `pipelex`) |
 
-**For `api`:** interactively prompts for the API base URL (host only, e.g. `https://api.pipelex.com` or `http://localhost:8081`) and API key (masked input), then saves them to `~/.mthds/config`. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
+**For `api`:** interactively prompts for the API base URL (host only, e.g. `http://localhost:8081` or `https://api.pipelex.com`) and API key (masked input), then saves them to `~/.mthds/config`. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
 
 **For `pipelex`:** installs the pipelex CLI if not already present, then runs `pipelex init`, pipelex's interactive setup. When it sets up inference, `pipelex init` first asks where runs should execute, and its default answer, taken by pressing Enter, is the hosted Pipelex API: it then gets a Pipelex API key through the browser, unless one is already set, and configures no provider of your own. To run methods on this machine with your own provider keys, answer `2` (this machine) instead, and `pipelex init` goes on to the backends and their credentials. Either way, the answer becomes pipelex's `[run] execution` setting (see [Where the pipelex runner executes a run](#where-the-pipelex-runner-executes-a-run)).
 
@@ -785,7 +785,7 @@ mthds-agent runner setup api --api-key <key> [--base-url <url>]
 | Option | Type | Required | Description |
 |---|---|---|---|
 | `--api-key <key>` | string | yes | API key for the Pipelex API |
-| `--base-url <url>` | string | no | API base URL — host only, no version prefix (uses the hosted default if omitted) |
+| `--base-url <url>` | string | no | API base URL — host only, no version prefix (defaults to `http://localhost:8081` if omitted) |
 
 The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). The command answers as `mthds-agent config set api-key` does, with the key masked.
 

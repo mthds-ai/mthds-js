@@ -420,7 +420,7 @@ runnerSetup
   .requiredOption("--api-key <key>", "API key for the Pipelex API")
   .option(
     "--base-url <url>",
-    "API base URL — host only, no version prefix (optional, uses the hosted default if omitted)",
+    "API base URL — host only, no version prefix (optional, defaults to http://localhost:8081)",
   )
   .exitOverride()
   .action(async (options: { apiKey: string; baseUrl?: string }) => {

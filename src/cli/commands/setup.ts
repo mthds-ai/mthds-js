@@ -25,7 +25,7 @@ async function initApi(): Promise<void> {
   const validateUrl = (val: string | undefined): string | undefined => {
     if (!val) return undefined; // empty resets to the default
     if (!isValidBaseUrl(val)) {
-      return "Must be a host-only http(s) URL — no path (e.g. https://api.pipelex.com)";
+      return "Must be a host-only http(s) URL — no path (e.g. http://localhost:8081)";
     }
     return undefined;
   };
@@ -34,7 +34,7 @@ async function initApi(): Promise<void> {
   // the prompt would print them.
   const shownBaseUrl = maskUrlCredentials(currentBaseUrl);
   const baseUrl = await p.text({
-    message: "API base URL (host only, e.g. https://api.pipelex.com or http://localhost:8081)",
+    message: "API base URL (host only, e.g. http://localhost:8081 or https://api.pipelex.com)",
     placeholder: shownBaseUrl,
     initialValue:
       baseUrlSource !== "default" && shownBaseUrl === currentBaseUrl ? currentBaseUrl : "",

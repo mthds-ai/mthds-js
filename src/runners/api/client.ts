@@ -49,7 +49,7 @@ import {
 import type { JsonReading } from "../../problems/read.js";
 import type { Problem } from "../../problems/types.js";
 import { networkErrorCode, provesNothingSent } from "./transport.js";
-import { isValidBaseUrl } from "../../config/config.js";
+import { DEFAULT_BASE_URL, isValidBaseUrl } from "../../config/config.js";
 import { maskUrlCredentials } from "../../config/secrets.js";
 import { assertOneMethodSource, hasMethodSource } from "../../protocol/options.js";
 import { buildUserAgent } from "./user-agent.js";
@@ -73,10 +73,10 @@ export interface MthdsApiClientOptions {
   /** API key (Bearer). Falls back to `MTHDS_API_KEY`. Optional for anonymous bare runners. */
   apiKey?: string;
   /**
-   * API base URL — host only, NO version prefix (e.g. `https://api.pipelex.com`
-   * or `http://localhost:8081`). Every endpoint composes as
-   * `{baseUrl}/v1/{endpoint}`. Falls back to `MTHDS_BASE_URL`, then the hosted
-   * default.
+   * API base URL — host only, NO version prefix (e.g. `http://localhost:8081`
+   * or `https://api.pipelex.com`). Every endpoint composes as
+   * `{baseUrl}/v1/{endpoint}`. Falls back to `MTHDS_BASE_URL`, then
+   * `DEFAULT_API_BASE_URL`, a local runner on `http://localhost:8081`.
    */
   baseUrl?: string;
   /**
@@ -114,8 +114,11 @@ interface RawResponse {
   body: string;
 }
 
-/** Hosted default — the SDK composes every endpoint as `{base}/v1/{endpoint}`. */
-export const DEFAULT_API_BASE_URL = "https://api.pipelex.com";
+/**
+ * Default base URL — a local runner on `http://localhost:8081`, Pipelex's runner port. The SDK
+ * composes every endpoint as `{base}/v1/{endpoint}`. The same value as the config's default.
+ */
+export const DEFAULT_API_BASE_URL = DEFAULT_BASE_URL;
 
 // The SDK composes every endpoint from one origin (MTHDS_BASE_URL): `{base}/v1/{endpoint}`.
 // The same paths are served by the Pipelex Hosted API (api.pipelex.com) and by a bare

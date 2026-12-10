@@ -87,7 +87,8 @@ export type { StuffContentOrData, PipelineInputs } from "./pipeline_inputs.js";
 // `OPTION_TONES` — from which their unions are derived, and they cover the
 // output form too, which reuses the same node union. The intent-hint
 // vocabularies (mirror of `mthds/protocol/intent_hints.py`) name the words of
-// the open `hints` map for a consumer reading a hint by name.
+// the open `hints` map for a consumer reading a hint by name, the pipe keys
+// of a pipe's own `hints` included.
 export type {
   IOMultiplicity,
   PresenceMarker,
@@ -125,19 +126,68 @@ export type {
 } from "./input_form.js";
 export type { PipeOutputFormDescriptor, OutputForm } from "./output_form.js";
 export {
+  FOCUS_WORDS,
   HINT_KEYS,
   INTENT_SITE_CLASSES,
   INTENT_WORDS,
   INTENT_WORD_SITES,
   PART_WORDS,
+  PIPE_HINT_KEYS,
   ROLE_WORDS,
+  STAGE_WORDS,
+  STAKES_WORDS,
+  TASK_WORDS,
+  VALUE_HINT_KEYS,
   intentWordAppliesTo,
+  isFocusWord,
   isHintKey,
   isIntentWord,
   isPartWord,
+  isPipeHintKey,
   isRoleWord,
+  isStageWord,
+  isStakesWord,
+  isTaskWord,
+  isValueHintKey,
 } from "./intent_hints.js";
-export type { HintKey, IntentSiteClass, IntentWord, PartWord, RoleWord } from "./intent_hints.js";
+export type {
+  FocusWord,
+  HintKey,
+  IntentSiteClass,
+  IntentWord,
+  PartWord,
+  PipeHintKey,
+  RoleWord,
+  StageWord,
+  StakesWord,
+  TaskWord,
+  ValueHintKey,
+} from "./intent_hints.js";
+// The file-format tokens a file node's `file_formats` holds (mirror of
+// `mthds/protocol/file_formats.py`): the closed token table, the class of file
+// each token belongs to, which classes a site takes, and the media types each
+// token names, for a consumer narrowing a file picker to a site's formats.
+export {
+  AUDIO_FILE_FORMATS,
+  DOCUMENT_FILE_FORMATS,
+  FILE_CLASSES,
+  FILE_CLASS_TAKES,
+  FILE_FORMATS,
+  FILE_FORMAT_CLASSES,
+  FILE_FORMAT_MEDIA_TYPES,
+  IMAGE_FILE_FORMATS,
+  UNKNOWN_MEDIA_TYPE,
+  fileClassTakesFormat,
+  fileFormatOfMediaType,
+  isFileFormat,
+} from "./file_formats.js";
+export type {
+  AudioFileFormat,
+  DocumentFileFormat,
+  FileClass,
+  FileFormat,
+  ImageFileFormat,
+} from "./file_formats.js";
 
 // ── The inputs-template projection ───────────────────────────────────
 // A pipe's fill-in template, projected client-side from the `input_form`

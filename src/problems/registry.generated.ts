@@ -836,7 +836,7 @@ export interface ProblemParamsByCode {
     pipe: string;
     /** The concept the output is declared as. */
     output_concept: string;
-    /** The fields of the output that fail the concept's structure, `mime_type` for a produced file in none of its formats. */
+    /** The fields of the output that fail the concept's structure, a produced file in none of its formats named by the dotted path to its `mime_type`: `mime_type` when the output is the file, and the path of the field holding it followed by `mime_type` otherwise, such as `report.mime_type`. */
     fields: string[];
   };
   /** The method's function failed */

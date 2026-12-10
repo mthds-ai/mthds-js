@@ -101,11 +101,43 @@ describe("MthdsApiClient constructor", () => {
     expect(DEFAULT_API_BASE_URL).toBe(DEFAULT_BASE_URL);
   });
 
-  it("defaults to a local runner on http://localhost:8081 when nothing is configured", async () => {
-    const originalUrl = process.env.MTHDS_BASE_URL;
-    delete process.env.MTHDS_BASE_URL;
+  it("refuses a keyed client with no base URL as client.not_configured naming base_url, sending nothing", () => {
+    vi.stubEnv("MTHDS_BASE_URL", undefined);
+    vi.stubEnv("MTHDS_API_KEY", undefined);
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
     try {
-      const client = new MthdsApiClient({ apiKey: "t" });
+      for (const make of [
+        () => new MthdsApiClient({ apiKey: "secret-key-value" }),
+        () => {
+          vi.stubEnv("MTHDS_API_KEY", "secret-key-value");
+          return new MthdsApiClient();
+        },
+      ]) {
+        let caught: unknown;
+        try {
+          make();
+        } catch (err) {
+          caught = err;
+        }
+        expect(caught).toBeInstanceOf(ProblemError);
+        const refusal = caught as ProblemError;
+        expect(refusal.problem.code).toBe("client.not_configured");
+        expect(refusal.problem.params).toEqual({ setting: "base_url" });
+        expect(refusal.message).toContain("MTHDS_BASE_URL");
+        expect(refusal.message).not.toContain("secret-key-value");
+        expect(JSON.stringify(refusal.problem)).not.toContain("secret-key-value");
+      }
+      expect(fetchSpy).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("sends a keyless client with no base URL to a local runner on http://localhost:8081", async () => {
+    vi.stubEnv("MTHDS_BASE_URL", undefined);
+    vi.stubEnv("MTHDS_API_KEY", undefined);
+    try {
+      const client = new MthdsApiClient();
       const fetchSpy = vi
         .spyOn(globalThis, "fetch")
         .mockResolvedValue(jsonResponse(200, RUN_RESULT));
@@ -114,8 +146,10 @@ describe("MthdsApiClient constructor", () => {
         "http://localhost:8081/v1/execute",
         expect.objectContaining({ method: "POST" }),
       );
+      const init = fetchSpy.mock.calls[0]![1] as { headers: Record<string, string> };
+      expect(init.headers["Authorization"]).toBeUndefined();
     } finally {
-      if (originalUrl !== undefined) process.env.MTHDS_BASE_URL = originalUrl;
+      vi.unstubAllEnvs();
     }
   });
 

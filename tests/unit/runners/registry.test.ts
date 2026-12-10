@@ -15,7 +15,8 @@ vi.mock("../../../src/config/config.js", async (importOriginal) => {
       baseUrl: "https://api.pipelex.com",
       apiKey: "",
     })),
-    getConfigValue: vi.fn(() => ({ value: "https://api.pipelex.com", source: "default" })),
+    // The loaded config's base URL is one the user set (the file), unless a test says otherwise.
+    getConfigValue: vi.fn(() => ({ value: "https://api.pipelex.com", source: "file" })),
     findLegacyUrlKey: vi.fn(() => undefined),
     findLegacyApiKeyKey: vi.fn(() => undefined),
   };
@@ -25,9 +26,11 @@ vi.mock("../../../src/config/config.js", async (importOriginal) => {
 import { cliAppInfo, createRunner } from "../../../src/runners/registry.js";
 import { MTHDS_JS_VERSION } from "../../../src/version.js";
 import { isApiRunner, isPipelexRunner } from "../../../src/cli/commands/utils.js";
-import { loadConfig } from "../../../src/config/config.js";
+import { getConfigValue, loadConfig } from "../../../src/config/config.js";
+import { ProblemError } from "../../../src/problems/errors.js";
 
 const mockedLoadConfig = vi.mocked(loadConfig);
+const mockedGetConfigValue = vi.mocked(getConfigValue);
 
 describe("createRunner", () => {
   beforeEach(() => {
@@ -78,6 +81,69 @@ describe("createRunner", () => {
     expect(() => createRunner("mthds-cli", "unknown" as never)).toThrow(
       "Unknown runner type: unknown",
     );
+  });
+});
+
+describe("createRunner base URL for the API runner", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.stubEnv("MTHDS_BASE_URL", undefined);
+    vi.stubEnv("MTHDS_API_KEY", undefined);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    vi.restoreAllMocks();
+  });
+
+  function configWith(baseUrl: string, apiKey: string) {
+    return { runner: "api" as const, baseUrl, apiKey, autoUpgrade: false, updateCheck: true };
+  }
+
+  async function healthUrl(runner: unknown): Promise<string> {
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      new Response(JSON.stringify({ status: "ok" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      }),
+    );
+    await (runner as MthdsApiClient).health();
+    return String(fetchSpy.mock.calls[0]![0]);
+  }
+
+  it("refuses a key when the base URL is only the default, sending nothing", () => {
+    mockedLoadConfig.mockReturnValueOnce(configWith("http://localhost:8081", "saved-key"));
+    mockedGetConfigValue.mockReturnValueOnce({ value: "http://localhost:8081", source: "default" });
+    const fetchSpy = vi.spyOn(globalThis, "fetch");
+    let caught: unknown;
+    try {
+      createRunner("mthds-cli", "api");
+    } catch (err) {
+      caught = err;
+    }
+    expect(caught).toBeInstanceOf(ProblemError);
+    expect((caught as ProblemError).problem.code).toBe("client.not_configured");
+    expect((caught as ProblemError).problem.params).toEqual({ setting: "base_url" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it("reaches the default without a key", async () => {
+    mockedLoadConfig.mockReturnValueOnce(configWith("http://localhost:8081", ""));
+    mockedGetConfigValue.mockReturnValueOnce({ value: "http://localhost:8081", source: "default" });
+    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://localhost:8081/health");
+  });
+
+  it("passes a base URL set in the config file through, key and all", async () => {
+    mockedLoadConfig.mockReturnValueOnce(configWith("http://file-host:9001", "saved-key"));
+    mockedGetConfigValue.mockReturnValueOnce({ value: "http://file-host:9001", source: "file" });
+    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://file-host:9001/health");
+  });
+
+  it("passes a base URL set in MTHDS_BASE_URL through, key and all", async () => {
+    vi.stubEnv("MTHDS_BASE_URL", "http://env-host:9002");
+    mockedLoadConfig.mockReturnValueOnce(configWith("http://env-host:9002", "saved-key"));
+    mockedGetConfigValue.mockReturnValueOnce({ value: "http://env-host:9002", source: "env" });
+    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://env-host:9002/health");
   });
 });
 

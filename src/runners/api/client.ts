@@ -76,7 +76,9 @@ export interface MthdsApiClientOptions {
    * API base URL — host only, NO version prefix (e.g. `http://localhost:8081`
    * or `https://api.pipelex.com`). Every endpoint composes as
    * `{baseUrl}/v1/{endpoint}`. Falls back to `MTHDS_BASE_URL`, then
-   * `DEFAULT_API_BASE_URL`, a local runner on `http://localhost:8081`.
+   * `DEFAULT_API_BASE_URL`, a local runner on `http://localhost:8081`. A client with an
+   * API key but neither is refused (`client.not_configured`, `base_url`): the key is never
+   * sent to the default.
    */
   baseUrl?: string;
   /**
@@ -353,6 +355,22 @@ export class MthdsApiClient implements Runner {
           message:
             "The API key holds a character an HTTP header cannot carry, such as a line break or " +
             "a space at its end. Set it to the key alone.",
+        },
+      );
+    }
+    // A key belongs to the runner that issued it. With a key and no base URL chosen, the default
+    // (a local runner) would receive a key that was most likely issued elsewhere, such as by a
+    // hosted API, as a bearer token: refuse rather than send it. A keyless client keeps the default.
+    if (this.apiKey && options.baseUrl === undefined && process.env.MTHDS_BASE_URL === undefined) {
+      throw problemError(
+        "client.not_configured",
+        { setting: "base_url" },
+        {
+          message:
+            "An API key is set but no base URL is, and the key is not sent to the default " +
+            `(${DEFAULT_API_BASE_URL}). Set MTHDS_BASE_URL (or baseUrl) to the runner the key ` +
+            "belongs to, for example https://api.pipelex.com, or http://localhost:8081 for a " +
+            "local runner.",
         },
       );
     }

@@ -1,5 +1,5 @@
 import { problemError } from "../problems/errors.js";
-import { loadConfig } from "../config/config.js";
+import { getConfigValue, loadConfig } from "../config/config.js";
 import { Runners } from "./types.js";
 import type { Runner, RunnerType } from "./types.js";
 import { MthdsApiClient } from "./api/client.js";
@@ -32,9 +32,11 @@ export function createRunner(caller: CliCaller, type?: RunnerType, libraryDirs?:
   switch (runnerType) {
     case Runners.API:
       // The API client IS the API runner (parity D8). Defaults flow from the
-      // resolved config (file + env), so the CLI honors `~/.mthds/config`.
+      // resolved config (file + env), so the CLI honors `~/.mthds/config`. A base URL
+      // nobody set is passed as unset, so the client applies its own default and refuses
+      // a key with no base URL chosen rather than send it to that default.
       return new MthdsApiClient({
-        baseUrl: config.baseUrl,
+        baseUrl: getConfigValue("baseUrl").source === "default" ? undefined : config.baseUrl,
         apiKey: config.apiKey || undefined,
         appInfo: cliAppInfo(caller),
       });

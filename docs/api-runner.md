@@ -30,6 +30,8 @@ There is a single configuration pair. The base URL is the **host only — no ver
 | `base-url` | `MTHDS_BASE_URL` | `http://localhost:8081` |
 | `api-key` | `MTHDS_API_KEY` | (empty) |
 
+The default base URL serves a keyless client only. A key belongs to the runner that issued it, so a client with an API key and no base URL set (no `baseUrl`, no `MTHDS_BASE_URL`, no `base-url` in the config file) is refused at construction with `client.not_configured` naming `base_url`, and nothing is sent: set the base URL of the runner the key belongs to, such as `https://api.pipelex.com`, or `http://localhost:8081` for a local runner that takes a key.
+
 So `execute` hits `<base>/v1/execute`, `validate` hits `<base>/v1/validate`, and so on. `/health` is the exception — it is origin-level, resolving to `<scheme>://<host>/health`, not under `/v1`.
 
 Environment variables take precedence over the config file. The `MthdsApiClient` constructor reads `MTHDS_BASE_URL` / `MTHDS_API_KEY` as fallbacks, and an explicit `baseUrl` / `apiKey` overrides them — the constructor doesn't read the config file itself; the CLI loads the file and passes the resolved values in. Configuration is stored in `~/.mthds/config` and shared with `mthds-python`.
@@ -141,7 +143,7 @@ const selfHosted = new MthdsApiClient({
 });
 ```
 
-With no options, the constructor reads `MTHDS_BASE_URL` and `MTHDS_API_KEY` from the environment, falling back to `DEFAULT_API_BASE_URL`, `http://localhost:8081`.
+With no options, the constructor reads `MTHDS_BASE_URL` and `MTHDS_API_KEY` from the environment, falling back to `DEFAULT_API_BASE_URL`, `http://localhost:8081`, for a keyless client; a client with a key and no base URL is refused (see [One base URL](#one-base-url)).
 
 ## See also
 

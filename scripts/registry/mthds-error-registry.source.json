@@ -1,7 +1,7 @@
 {
   "source": "mthds/docs/spec/openapi/mthds-error-registry.json",
-  "ref": "v11.1.0",
-  "mthds_commit": "ff9dfd137d20b5531d07a38c433a79993e55bffc",
-  "version": "11.1.0",
-  "sha256": "14b45834758701bfaf56664348ecff79b64cb1eae7bb4b1aa86f65d72593bb0b"
+  "ref": "v11.2.0",
+  "mthds_commit": "015d20295eca7a2e2f472b6e2b1f226b285d898d",
+  "version": "11.2.0",
+  "sha256": "7f33d1bc5c411a5e1b159387fffd18d8cd3da8b7913c64b28ef738059bfd0909"
 }

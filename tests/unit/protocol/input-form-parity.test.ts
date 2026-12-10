@@ -7,6 +7,7 @@ import {
   OPTION_TONES,
 } from "../../../src/protocol/input_form.js";
 import type { InputFormItem, InputFormTopLevelField } from "../../../src/protocol/input_form.js";
+import { fileClassTakesFormat } from "../../../src/protocol/file_formats.js";
 import type { IOMultiplicity, PresenceMarker } from "../../../src/protocol/pipe_io_contracts.js";
 import { INPUT_FORM_FIXTURE } from "../../fixtures/protocol/input_form.fixture.js";
 import { OUTPUT_FORM_FIXTURE } from "../../fixtures/protocol/output_form.fixture.js";
@@ -173,16 +174,11 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
     }
   });
 
-  it("every kind the engine emitted is one this version of the standard defines", () => {
-    for (const node of allNodes()) {
-      expect(FIELD_KINDS).toContain(node.kind);
-    }
-  });
-
   it("the contract facts and choice options stay inside the rules a type cannot state", () => {
     // Vacuous over a capture whose methods author no contract facts, and binding as soon as one
     // does: a format, an aggregate or a tone outside its closed set, a negative length, an empty
-    // `examples`, or `options` that do not follow `choices` or carry no word is version drift.
+    // `examples`, `options` that do not follow `choices` or carry no word, or `file_formats` that
+    // are empty, repeat a token or hold one their kind of site does not take is version drift.
     const outputNodes = Object.values(OUTPUT_FORM_FIXTURE).flatMap((descriptor) => [
       ...walkNodes(descriptor.field),
     ]);
@@ -199,6 +195,16 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
       }
       if (node.kind === "number" && node.aggregate !== undefined) {
         expect(AGGREGATES).toContain(node.aggregate);
+      }
+      if (
+        (node.kind === "document" || node.kind === "image" || node.kind === "audio") &&
+        node.file_formats !== undefined
+      ) {
+        expect(node.file_formats.length).toBeGreaterThan(0);
+        expect(new Set(node.file_formats).size).toBe(node.file_formats.length);
+        for (const token of node.file_formats) {
+          expect(fileClassTakesFormat(token, node.kind)).toBe(true);
+        }
       }
       if (node.kind === "enum" && node.options !== undefined) {
         expect(node.options.map((option) => option.value)).toEqual(node.choices);

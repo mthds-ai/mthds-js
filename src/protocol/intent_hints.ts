@@ -1,8 +1,10 @@
 /**
- * The intent-hint vocabularies the standard pins at MTHDS `11.1.0` — mirror of
+ * The intent-hint vocabularies the standard pins at MTHDS `11.2.0` — mirror of
  * `mthds/protocol/intent_hints.py`, from "Intent Hints"
  * (`mthds/docs/spec/intent-hints.md`). The vocabularies pinned at `9.2.0` held
- * every word of these but `webpage`, which `11.1.0` added.
+ * every value word of these but `webpage`, which `11.1.0` added, and `11.2.0`
+ * added the four pipe keys (`stage`, `task`, `focus`, `stakes`) and their
+ * words, which make a pipe a site of hints.
  *
  * A field descriptor's `hints` slot (`IntentHints` in `./input_form.ts`) is a
  * flat string → string map, and stays one: unknown keys and unknown words ride
@@ -28,15 +30,43 @@
  */
 
 /**
- * The keys of the `hints` table this version defines: `intent`, what kind of
- * value the site holds beyond its type; `role`, what part an input slot plays
- * in the job, meaningful on a top-level field only; and `part`, what part of
- * its record a structure field is, meaningful on a nested field only.
+ * The keys of the `hints` table this version defines, the value keys first,
+ * then the pipe keys. A key written at a site it does not apply to is carried
+ * and ignored, never refused: a validating implementation warns about it as
+ * `method.hint_invalid` with the key's `inapplicable_<key>` reason.
  */
-export const HINT_KEYS = ["intent", "role", "part"] as const;
+export const HINT_KEYS = ["intent", "role", "part", "stage", "task", "focus", "stakes"] as const;
 
 /** One of `HINT_KEYS`. */
 export type HintKey = (typeof HINT_KEYS)[number];
+
+/**
+ * The keys that describe a value, applying to a concept, a structure field or
+ * an input slot and never to a pipe: `intent`, what kind of value the site
+ * holds beyond its type; `role`, what part an input slot plays in the job,
+ * meaningful on a top-level field only; and `part`, what part of its record a
+ * structure field is, meaningful on a nested field only. These are the keys a
+ * descriptor node's `hints` carries.
+ */
+export const VALUE_HINT_KEYS = ["intent", "role", "part"] as const;
+
+/** One of `VALUE_HINT_KEYS`. */
+export type ValueHintKey = (typeof VALUE_HINT_KEYS)[number];
+
+/**
+ * The keys that describe a step, applying to a pipe's own `hints` only, on any
+ * concrete pipe, operator or controller, and never to a value site: `stage`,
+ * where the step sits in the method's arc; `task`, what kind of work it does;
+ * `focus`, how much it matters to a reader; and `stakes`, what a mistake at it
+ * costs. A pipe's hints are its own: nothing inherits them, they reach neither
+ * the pipes a controller runs nor the pipe's slots or output, and a
+ * contract-only signature carries none. They ride the pipe objects of the
+ * library crate as authored, never a form descriptor.
+ */
+export const PIPE_HINT_KEYS = ["stage", "task", "focus", "stakes"] as const;
+
+/** One of `PIPE_HINT_KEYS`. */
+export type PipeHintKey = (typeof PIPE_HINT_KEYS)[number];
 
 /**
  * The words of the `intent` key, each applying to one value class of site:
@@ -145,6 +175,83 @@ export const PART_WORDS = [
 /** One of `PART_WORDS`. */
 export type PartWord = (typeof PART_WORDS)[number];
 
+/**
+ * The words of the `stage` key — where a step sits in the method's arc:
+ * `intake` (takes the material in and puts it in a workable form), `research`
+ * (brings in knowledge from outside the inputs), `analysis` (works out what
+ * the material says or means), `judgment` (reaches the answer the reader came
+ * for), `drafting` (writes the content of the deliverable), `delivery` (lays
+ * the deliverable out as a file, or hands it over), `review` (checks the work
+ * of another step) and `support` (assembles what other steps need). A consumer
+ * may ignore `stage` on a controller.
+ */
+export const STAGE_WORDS = [
+  "intake",
+  "research",
+  "analysis",
+  "judgment",
+  "drafting",
+  "delivery",
+  "review",
+  "support",
+] as const;
+
+/** One of `STAGE_WORDS`. */
+export type StageWord = (typeof STAGE_WORDS)[number];
+
+/**
+ * The words of the `task` key — what kind of work a step does, one word per
+ * step: `extraction`, `classification`, `scoring`, `comparison`, `decision`,
+ * `summarization`, `writing`, `translation`, `transformation`,
+ * `consolidation` (merges several partial results into one, resolving where
+ * they overlap or conflict), `planning`, `verification`, `ranking`,
+ * `calculation` and `inspection` (looks at an image or a document and says
+ * what it shows).
+ */
+export const TASK_WORDS = [
+  "extraction",
+  "classification",
+  "scoring",
+  "comparison",
+  "decision",
+  "summarization",
+  "writing",
+  "translation",
+  "transformation",
+  "consolidation",
+  "planning",
+  "verification",
+  "ranking",
+  "calculation",
+  "inspection",
+] as const;
+
+/** One of `TASK_WORDS`. */
+export type TaskWord = (typeof TASK_WORDS)[number];
+
+/**
+ * The words of the `focus` key — how much a step matters to a person reading
+ * the method: `key` (one the method exists for, which a reader looks at
+ * first), `standard` (an ordinary step, as a step with no `focus` is) and
+ * `minor` (one a reader can pass over). On a controller it applies to the
+ * group as a whole.
+ */
+export const FOCUS_WORDS = ["key", "standard", "minor"] as const;
+
+/** One of `FOCUS_WORDS`. */
+export type FocusWord = (typeof FOCUS_WORDS)[number];
+
+/**
+ * The words of the `stakes` key — what a mistake at a step costs: `high`, the
+ * only word, for a step whose error matters most. A step with no `stakes`
+ * states nothing about what its mistakes cost, and no word says that a person
+ * must approve a step, which is an execution fact rather than a hint.
+ */
+export const STAKES_WORDS = ["high"] as const;
+
+/** One of `STAKES_WORDS`. */
+export type StakesWord = (typeof STAKES_WORDS)[number];
+
 function isOneOf<T extends string>(vocabulary: readonly T[], word: string): word is T {
   return (vocabulary as readonly string[]).includes(word);
 }
@@ -152,6 +259,16 @@ function isOneOf<T extends string>(vocabulary: readonly T[], word: string): word
 /** Whether `key` is a `hints` key this version defines. */
 export function isHintKey(key: string): key is HintKey {
   return isOneOf(HINT_KEYS, key);
+}
+
+/** Whether `key` is a key that describes a value (`intent`, `role`, `part`). */
+export function isValueHintKey(key: string): key is ValueHintKey {
+  return isOneOf(VALUE_HINT_KEYS, key);
+}
+
+/** Whether `key` is a key that describes a step (`stage`, `task`, `focus`, `stakes`). */
+export function isPipeHintKey(key: string): key is PipeHintKey {
+  return isOneOf(PIPE_HINT_KEYS, key);
 }
 
 /** Whether `word` is an `intent` word this version defines. */
@@ -176,4 +293,24 @@ export function isRoleWord(word: string): word is RoleWord {
 /** Whether `word` is a `part` word this version defines. */
 export function isPartWord(word: string): word is PartWord {
   return isOneOf(PART_WORDS, word);
+}
+
+/** Whether `word` is a `stage` word this version defines. */
+export function isStageWord(word: string): word is StageWord {
+  return isOneOf(STAGE_WORDS, word);
+}
+
+/** Whether `word` is a `task` word this version defines. */
+export function isTaskWord(word: string): word is TaskWord {
+  return isOneOf(TASK_WORDS, word);
+}
+
+/** Whether `word` is a `focus` word this version defines. */
+export function isFocusWord(word: string): word is FocusWord {
+  return isOneOf(FOCUS_WORDS, word);
+}
+
+/** Whether `word` is a `stakes` word this version defines. */
+export function isStakesWord(word: string): word is StakesWord {
+  return isOneOf(STAKES_WORDS, word);
 }

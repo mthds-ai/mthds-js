@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.42.0] - 2026-12-10
+
+### Added
+
+- **The pipe hint words (Breaking)**: `HINT_KEYS` gains the four keys MTHDS standard `11.2.0` defines for a pipe's own `hints`, `stage`, `task`, `focus` and `stakes`, listed apart as `PIPE_HINT_KEYS` beside the value keys `VALUE_HINT_KEYS` (`intent`, `role`, `part`), with their words in `STAGE_WORDS`, `TASK_WORDS` (`extraction`, `classification`, `scoring`, `comparison`, `decision`, `summarization`, `writing`, `translation`, `transformation`, `consolidation`, `planning`, `verification`, `ranking`, `calculation`, `inspection`), `FOCUS_WORDS` and `STAKES_WORDS` and a guard for each (`isPipeHintKey`, `isValueHintKey`, `isStageWord`, `isTaskWord`, `isFocusWord`, `isStakesWord`), so a drawing of a method can read what part each step plays. Code that switches exhaustively over `HintKey` must add the four arms.
+- **`file_formats` on the file nodes**: a `document`, `image` or `audio` node of the input-form and output-form descriptors may carry the site's effective `file_formats`, the formats a file there may be, in declared order and absent when the site has none, typed so that an `image` node holds image tokens, an `audio` node audio tokens and a `document` node document or image tokens; the output node carries its concept's list, so a consumer can tell that a step writes a Word document before any run.
+- **The file-format token table**: `mthds/protocol` exports the standard's tokens (`FILE_FORMATS`, and `DOCUMENT_FILE_FORMATS`, `IMAGE_FILE_FORMATS`, `AUDIO_FILE_FORMATS`), the media types each names (`FILE_FORMAT_MEDIA_TYPES`, the one a producer writes first), the class of each token (`FILE_FORMAT_CLASSES`) and the classes each kind of site takes (`FILE_CLASS_TAKES`), with `isFileFormat`, `fileClassTakesFormat(token, fileClass)` and `fileFormatOfMediaType(mediaType)`, which compares a media type on its type and subtype, ignoring case and parameters, and names no format for `UNKNOWN_MEDIA_TYPE` (`application/octet-stream`) or a codec such as `audio/opus`.
+
+### Changed
+
+- **Standard version `11.2.0` and the core error registry `11.2.0` (Breaking)**: `MTHDS_STANDARD_VERSION` moves from `11.1.0` to `11.2.0`, so `mthds package init` writes `mthds_version = ">=11.2.0"` and a manifest capped below it, such as an exact `11.1.0`, `~11.1.0` or `>=11.0.0, <11.2.0`, is no longer satisfied and the installer skips its method, while `^11.0.0` and `>=11.1.0` still are. The vendored registry's `method.hint_invalid` gains the reasons `unknown_stage`, `inapplicable_stage`, `unknown_task`, `inapplicable_task`, `unknown_focus`, `inapplicable_focus`, `unknown_stakes` and `inapplicable_stakes`, and the meanings of `input.invalid`, `pipe.output_invalid` and `method.contract_fact_invalid` cover a file in none of its site's formats; `MTHDS_ERROR_REGISTRY_VERSION` and `MTHDS_ERROR_REGISTRY_TARGET_VERSION` are `11.2.0`.
+
 ## [v0.41.0] - 2026-12-09
 
 ### Added

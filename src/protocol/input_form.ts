@@ -2,7 +2,7 @@
  * Input-form descriptor — exact mirror of `mthds/protocol/input_form.py`.
  *
  * Normative page: "Input-Form Descriptor"
- * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `11.1.0`), with
+ * (`mthds/docs/spec/input-form-descriptor.md`, MTHDS standard `11.2.0`), with
  * the `hints` slot's shape from "Intent Hints"
  * (`mthds/docs/spec/intent-hints.md`), whose words are named in
  * `./intent_hints.ts`. The descriptor is the per-pipe,
@@ -41,6 +41,15 @@
  * `enum` node's `options` lists one `ChoiceOption` per value of `choices`, in
  * the same order, and appears only when at least one option carries a word.
  *
+ * File formats (MTHDS standard `11.2.0`). The three file kinds carry the
+ * site's effective `file_formats`, its accept-list: the site's own list when
+ * it declares one, whole, and otherwise its concept's, inherited along the
+ * refinement chain, in declared order, absent when the site has none. The
+ * token table and the media types each token names are `./file_formats.ts`.
+ * Each kind's type admits only the tokens its site takes, so an `image` node
+ * holds image tokens and a `document` node document or image tokens; that the
+ * tokens are distinct stays a producer obligation.
+ *
  * Conventions the page fixes and these types follow:
  *   - wire names are snake_case, verbatim;
  *   - a slot that does not apply to a node is **absent**, never `null` — so
@@ -59,6 +68,7 @@
  *     requires.
  */
 
+import type { AudioFileFormat, DocumentFileFormat, ImageFileFormat } from "./file_formats.js";
 import type { PresenceMarker } from "./pipe_io_contracts.js";
 
 /**
@@ -163,11 +173,13 @@ export interface ChoiceOption {
  * chain, nearer declaration winning, then the site layer (a structure field's
  * or an input slot's own `hints`) over the concept layer — so a consumer reads
  * one map and walks nothing. Everything well-formed rides it, unknown keys and
- * unknown words included. This version of the standard defines three keys —
- * `intent`, `role` (on a top-level field) and `part` (on a nested field) — whose
- * words `./intent_hints.ts` names for a consumer reading a hint by name; nothing
- * checks a map against them, so a word from a later version still type-checks
- * as a string. Only a text-valued node's `intent` is an input to kind
+ * unknown words included. Of the hint keys this version of the standard
+ * defines, the value keys belong on a node — `intent`, `role` (on a top-level
+ * field) and `part` (on a nested field) — while the pipe keys, `stage`, `task`,
+ * `focus` and `stakes`, belong in a pipe's own `hints`, not on a value. The words
+ * of every key are named in `./intent_hints.ts` for a consumer reading a hint by
+ * name; nothing checks a map against them, so a word from a later version still
+ * type-checks as a string. Only a text-valued node's `intent` is an input to kind
  * assignment (`prose`, `code` and `question` yield `prose`; `label` and
  * `identifier` yield `text`), never a second answer competing with it; `role`
  * and `part` never change a kind. Hints are non-normative and a renderer that
@@ -331,29 +343,51 @@ export interface EnumFieldNode extends InputFormNodeCommon {
 }
 
 /**
- * A document supplied as a file or a URL. No accept-list and no upload
- * affordance: what the value is rides `concept_ref` and `refines`, and how a
- * renderer offers a file is the renderer's decision.
+ * A document supplied as a file or a URL. Its accept-list is `file_formats`
+ * and it carries no upload affordance: what the value is rides `concept_ref`,
+ * `refines` and `file_formats`, and how a renderer offers a file is the
+ * renderer's decision.
  */
 export interface DocumentFieldNode extends InputFormNodeCommon {
   kind: "document";
+  /**
+   * The site's effective file formats, in declared order: document formats,
+   * and image formats, since a document often arrives as a picture of its
+   * pages. Absent when the site has none, in which case a file in any format
+   * is a valid value. A renderer maps each token to its media types
+   * (`FILE_FORMAT_MEDIA_TYPES`) and may narrow what it offers to those,
+   * intersected with what it can take.
+   */
+  file_formats?: [
+    DocumentFileFormat | ImageFileFormat,
+    ...(DocumentFileFormat | ImageFileFormat)[],
+  ];
 }
 
 /** An image, which a renderer may preview. */
 export interface ImageFieldNode extends InputFormNodeCommon {
   kind: "image";
+  /**
+   * The site's effective file formats, image formats only, in declared order;
+   * absent when the site has none, as on a `document` node.
+   */
+  file_formats?: [ImageFileFormat, ...ImageFileFormat[]];
 }
 
 /**
  * An audio recording supplied as a file or a URL, which a renderer may play.
  * `native.Audio`, or a concept refining it, since MTHDS standard `10.0.0`. Like
- * `document` and `image`, no accept-list and no upload affordance: what the
- * value is rides `concept_ref` and `refines`, and how a renderer offers a file
- * is the renderer's decision. A `Transcript` or a `TranscriptSegment` is an
- * `object` node, never an `audio` one.
+ * `document` and `image`, its accept-list is `file_formats` and it carries no
+ * upload affordance. A `Transcript` or a `TranscriptSegment` is an `object`
+ * node, never an `audio` one.
  */
 export interface AudioFieldNode extends InputFormNodeCommon {
   kind: "audio";
+  /**
+   * The site's effective file formats, audio formats only, in declared order;
+   * absent when the site has none, as on a `document` node.
+   */
+  file_formats?: [AudioFileFormat, ...AudioFileFormat[]];
 }
 
 /** A structured concept. */

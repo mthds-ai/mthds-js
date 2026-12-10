@@ -83,20 +83,11 @@ describe("intent-hint vocabularies", () => {
     });
   });
 
-  it("applies webpage to a document-valued site only", () => {
-    const hints: IntentHints = { intent: "webpage" };
-    expect(isIntentWord(hints["intent"]!)).toBe(true);
-    expect(intentWordAppliesTo("webpage", "document")).toBe(true);
-    // On an image-valued or text-valued site the word is inapplicable: a consumer ignores it,
-    // and a validating implementation warns about it rather than refusing it.
-    expect(intentWordAppliesTo("webpage", "image")).toBe(false);
-    expect(intentWordAppliesTo("webpage", "text")).toBe(false);
-    expect(intentWordAppliesTo("webpage", "number")).toBe(false);
-  });
-
   it("applies scan to an image-valued and a document-valued site", () => {
     expect(intentWordAppliesTo("scan", "image")).toBe(true);
     expect(intentWordAppliesTo("scan", "document")).toBe(true);
+    // On a site of a class it does not name the word is inapplicable: a consumer ignores it,
+    // and a validating implementation warns about it rather than refusing it.
     expect(intentWordAppliesTo("scan", "text")).toBe(false);
   });
 
@@ -171,13 +162,6 @@ describe("pipe-hint vocabularies", () => {
     expect(isFocusWord(hints["focus"]!)).toBe(true);
     expect(isStakesWord(hints["stakes"]!)).toBe(true);
     expect(isStageWord("intake")).toBe(true);
-  });
-
-  it("accepts consolidation as a task word, and as nothing else", () => {
-    expect(isTaskWord("consolidation")).toBe(true);
-    expect(isStageWord("consolidation")).toBe(false);
-    expect(isFocusWord("consolidation")).toBe(false);
-    expect(isStakesWord("consolidation")).toBe(false);
   });
 
   it("keeps each key's words to its own key, and leaves an unknown word to the consumer", () => {

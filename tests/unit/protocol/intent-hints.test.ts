@@ -145,6 +145,7 @@ describe("pipe-hint vocabularies", () => {
       "writing",
       "translation",
       "transformation",
+      "consolidation",
       "planning",
       "verification",
       "ranking",
@@ -170,6 +171,13 @@ describe("pipe-hint vocabularies", () => {
     expect(isFocusWord(hints["focus"]!)).toBe(true);
     expect(isStakesWord(hints["stakes"]!)).toBe(true);
     expect(isStageWord("intake")).toBe(true);
+  });
+
+  it("accepts consolidation as a task word, and as nothing else", () => {
+    expect(isTaskWord("consolidation")).toBe(true);
+    expect(isStageWord("consolidation")).toBe(false);
+    expect(isFocusWord("consolidation")).toBe(false);
+    expect(isStakesWord("consolidation")).toBe(false);
   });
 
   it("keeps each key's words to its own key, and leaves an unknown word to the consumer", () => {

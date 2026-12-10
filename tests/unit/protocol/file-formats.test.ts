@@ -8,6 +8,7 @@ import {
   FILE_FORMAT_CLASSES,
   FILE_FORMAT_MEDIA_TYPES,
   IMAGE_FILE_FORMATS,
+  UNKNOWN_MEDIA_TYPE,
   fileClassTakesFormat,
   fileFormatOfMediaType,
   isFileFormat,
@@ -142,7 +143,8 @@ describe("the format a media type names", () => {
   });
 
   it("names no format for an unknown type, a codec or an unlisted type", () => {
-    expect(fileFormatOfMediaType("application/octet-stream")).toBeUndefined();
+    expect(UNKNOWN_MEDIA_TYPE).toBe("application/octet-stream");
+    expect(fileFormatOfMediaType(UNKNOWN_MEDIA_TYPE)).toBeUndefined();
     expect(fileFormatOfMediaType(undefined)).toBeUndefined();
     expect(fileFormatOfMediaType(null)).toBeUndefined();
     expect(fileFormatOfMediaType("")).toBeUndefined();

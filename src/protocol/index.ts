@@ -176,6 +176,7 @@ export {
   FILE_FORMAT_CLASSES,
   FILE_FORMAT_MEDIA_TYPES,
   IMAGE_FILE_FORMATS,
+  UNKNOWN_MEDIA_TYPE,
   fileClassTakesFormat,
   fileFormatOfMediaType,
   isFileFormat,

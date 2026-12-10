@@ -132,6 +132,13 @@ export const FILE_FORMAT_MEDIA_TYPES: Readonly<Record<FileFormat, readonly [stri
     ogg: ["audio/ogg", "application/ogg"],
   };
 
+/**
+ * The media type that says only that a file is bytes. It names no format: a
+ * file carrying it, or carrying no media type, is of unknown type, whose check
+ * against a site's formats waits until its bytes are read.
+ */
+export const UNKNOWN_MEDIA_TYPE = "application/octet-stream";
+
 const FORMAT_BY_MEDIA_TYPE: ReadonlyMap<string, FileFormat> = new Map(
   FILE_FORMATS.flatMap((format) =>
     FILE_FORMAT_MEDIA_TYPES[format].map((mediaType) => [mediaType, format] as const),

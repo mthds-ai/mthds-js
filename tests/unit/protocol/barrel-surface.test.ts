@@ -321,6 +321,7 @@ describe("protocol barrel", () => {
       "TASK_WORDS",
       "TemplateFloat",
       "TomlEmissionError",
+      "UNKNOWN_MEDIA_TYPE",
       "VALUE_HINT_KEYS",
       "argumentInvalid",
       "assertOneMethodSource",

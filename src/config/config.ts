@@ -191,6 +191,20 @@ export function setConfigValue(key: ConfigKey, value: string): void {
   } else {
     file[fileKey] = value;
   }
+  writeSettings(file);
+}
+
+/** Remove a setting from the config file, so its environment variable or default applies. */
+export function unsetConfigValue(key: keyof MthdsConfig): void {
+  const file = readConfigFile();
+  const fileKey = FILE_KEYS[key];
+  if (!(fileKey in file)) return;
+  delete file[fileKey];
+  writeSettings(file);
+}
+
+/** Write the config file for a change of one of its settings. */
+function writeSettings(file: Record<string, string>): void {
   // The legacy opt-out is migrated when the file is newer than its marker. A write for another
   // setting leaves `DISABLE_TELEMETRY` as it was, so an opt-out already carried into the shared
   // state, or turned back on since by any tool's `enable`, is dated past the write again rather

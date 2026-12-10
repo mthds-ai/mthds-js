@@ -447,7 +447,7 @@ mthds runner setup <name>
 |---|---|---|---|
 | `name` | string | yes | Runner name (`api` or `pipelex`) |
 
-**For `api`:** interactively prompts for the API base URL (host only, e.g. `http://localhost:8081` or `https://api.pipelex.com`) and API key (masked input), then saves them to `~/.mthds/config`. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
+**For `api`:** interactively prompts for the API base URL (host only, e.g. `http://localhost:8081` or `https://api.pipelex.com`) and API key (masked input), then saves them to `~/.mthds/config`. An empty base URL leaves `base-url` unset, so the default `http://localhost:8081` applies, which serves a keyless setup only: with an API key entered or already set and no base URL, the command saves nothing and exits 1, asking for the base URL of the runner the key belongs to. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
 
 **For `pipelex`:** installs the pipelex CLI if not already present, then runs `pipelex init`, pipelex's interactive setup. When it sets up inference, `pipelex init` first asks where runs should execute, and its default answer, taken by pressing Enter, is the hosted Pipelex API: it then gets a Pipelex API key through the browser, unless one is already set, and configures no provider of your own. To run methods on this machine with your own provider keys, answer `2` (this machine) instead, and `pipelex init` goes on to the backends and their credentials. Either way, the answer becomes pipelex's `[run] execution` setting (see [Where the pipelex runner executes a run](#where-the-pipelex-runner-executes-a-run)).
 

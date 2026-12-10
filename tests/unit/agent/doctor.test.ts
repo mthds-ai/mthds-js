@@ -223,6 +223,51 @@ describe("agentDoctor", () => {
     expect(warning!.severity).toBe("warning");
   });
 
+  it("errors when runner=api has an API key but only the default base-url", async () => {
+    mockedCheckBinaryVersion.mockReturnValue({
+      status: "ok",
+      installed_version: "0.22.0",
+      version_constraint: PX_CONSTRAINT,
+    });
+    mockedExecFileSync.mockReturnValue(Buffer.from("/usr/local/bin/pipelex"));
+    mockedListConfig.mockReturnValue([
+      { key: "runner", cliKey: "runner", value: "api", source: "file" },
+      { key: "baseUrl", cliKey: "base-url", value: "http://localhost:8081", source: "default" },
+      { key: "apiKey", cliKey: "api-key", value: "saved-key", source: "file" },
+    ]);
+
+    await agentDoctor(OutputFormat.JSON);
+
+    expect(capturedResult).toBeDefined();
+    const issues = capturedResult!.issues as Issue[];
+    const error = issues.find((issue) => issue.message.includes("base-url"));
+    expect(error).toBeDefined();
+    expect(error!.severity).toBe("error");
+    expect(error!.message).toContain("mthds config set base-url https://api.pipelex.com");
+    expect(error!.message).not.toContain("saved-key");
+    expect(capturedResult!.healthy).toBe(false);
+  });
+
+  it("accepts runner=api with an API key and a base-url that was set", async () => {
+    mockedCheckBinaryVersion.mockReturnValue({
+      status: "ok",
+      installed_version: "0.22.0",
+      version_constraint: PX_CONSTRAINT,
+    });
+    mockedExecFileSync.mockReturnValue(Buffer.from("/usr/local/bin/pipelex"));
+    mockedListConfig.mockReturnValue([
+      { key: "runner", cliKey: "runner", value: "api", source: "file" },
+      { key: "baseUrl", cliKey: "base-url", value: "https://api.pipelex.com", source: "file" },
+      { key: "apiKey", cliKey: "api-key", value: "saved-key", source: "file" },
+    ]);
+
+    await agentDoctor(OutputFormat.JSON);
+
+    const issues = capturedResult!.issues as Issue[];
+    expect(issues.find((issue) => issue.message.includes("base-url"))).toBeUndefined();
+    expect(capturedResult!.healthy).toBe(true);
+  });
+
   it("reports unparseable versions as warnings", async () => {
     mockedCheckBinaryVersion.mockReturnValue({
       status: "unparseable",

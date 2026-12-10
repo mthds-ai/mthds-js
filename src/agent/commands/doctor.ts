@@ -182,6 +182,7 @@ export async function agentDoctor(format: OutputFormat = OutputFormat.MARKDOWN):
   const rawConfig = listConfig();
   let runnerValue: string | undefined;
   let apiKeyConfigured = false;
+  let baseUrlIsDefault = false;
 
   for (const entry of rawConfig) {
     // The API key is reported as set or not, never shown even masked; every other value is shown
@@ -204,6 +205,7 @@ export async function agentDoctor(format: OutputFormat = OutputFormat.MARKDOWN):
 
     if (entry.cliKey === "runner") runnerValue = entry.value;
     if (entry.cliKey === "api-key" && entry.value) apiKeyConfigured = true;
+    if (entry.cliKey === "base-url" && entry.source === "default") baseUrlIsDefault = true;
   }
 
   // Check each known binary
@@ -253,6 +255,17 @@ export async function agentDoctor(format: OutputFormat = OutputFormat.MARKDOWN):
     issues.push({
       severity: "warning",
       message: "Runner is set to 'api' but no API key is configured.",
+    });
+  }
+  // The API runner refuses a key with no base URL set rather than send it to the default.
+  if (runnerValue === "api" && apiKeyConfigured && baseUrlIsDefault) {
+    issues.push({
+      severity: "error",
+      message:
+        "Runner is set to 'api' and an API key is configured, but no base-url is set: the API " +
+        "runner refuses to send the key to the default. Set the base URL of the runner the key " +
+        "belongs to: `mthds config set base-url https://api.pipelex.com`, or " +
+        "`mthds config set base-url http://localhost:8081` for a local runner.",
     });
   }
 

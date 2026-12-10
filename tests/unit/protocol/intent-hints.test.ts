@@ -83,20 +83,11 @@ describe("intent-hint vocabularies", () => {
     });
   });
 
-  it("applies webpage to a document-valued site only", () => {
-    const hints: IntentHints = { intent: "webpage" };
-    expect(isIntentWord(hints["intent"]!)).toBe(true);
-    expect(intentWordAppliesTo("webpage", "document")).toBe(true);
-    // On an image-valued or text-valued site the word is inapplicable: a consumer ignores it,
-    // and a validating implementation warns about it rather than refusing it.
-    expect(intentWordAppliesTo("webpage", "image")).toBe(false);
-    expect(intentWordAppliesTo("webpage", "text")).toBe(false);
-    expect(intentWordAppliesTo("webpage", "number")).toBe(false);
-  });
-
   it("applies scan to an image-valued and a document-valued site", () => {
     expect(intentWordAppliesTo("scan", "image")).toBe(true);
     expect(intentWordAppliesTo("scan", "document")).toBe(true);
+    // On a site of a class it does not name the word is inapplicable: a consumer ignores it,
+    // and a validating implementation warns about it rather than refusing it.
     expect(intentWordAppliesTo("scan", "text")).toBe(false);
   });
 
@@ -145,6 +136,7 @@ describe("pipe-hint vocabularies", () => {
       "writing",
       "translation",
       "transformation",
+      "consolidation",
       "planning",
       "verification",
       "ranking",

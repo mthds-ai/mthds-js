@@ -202,9 +202,11 @@ export type StageWord = (typeof STAGE_WORDS)[number];
 /**
  * The words of the `task` key — what kind of work a step does, one word per
  * step: `extraction`, `classification`, `scoring`, `comparison`, `decision`,
- * `summarization`, `writing`, `translation`, `transformation`, `planning`,
- * `verification`, `ranking`, `calculation` and `inspection` (looks at an image
- * or a document and says what it shows).
+ * `summarization`, `writing`, `translation`, `transformation`,
+ * `consolidation` (merges several partial results into one, resolving where
+ * they overlap or conflict), `planning`, `verification`, `ranking`,
+ * `calculation` and `inspection` (looks at an image or a document and says
+ * what it shows).
  */
 export const TASK_WORDS = [
   "extraction",
@@ -216,6 +218,7 @@ export const TASK_WORDS = [
   "writing",
   "translation",
   "transformation",
+  "consolidation",
   "planning",
   "verification",
   "ranking",

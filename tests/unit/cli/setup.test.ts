@@ -107,6 +107,15 @@ describe("mthds runner setup api", () => {
     expect(readConfig()).toBe(saved);
   });
 
+  it("refuses a cleared base URL with a key even when MTHDS_BASE_URL is set, which does not persist", async () => {
+    vi.stubEnv("MTHDS_BASE_URL", "https://api.example.com");
+    answer("", "new-key");
+
+    expect(await runSetup()).toBe(1);
+
+    expect(readConfig()).toBeUndefined();
+  });
+
   it("leaves base-url unset for an empty base URL with no key", async () => {
     writeConfig("MTHDS_BASE_URL=http://old-host:8081\n");
     answer("", "");

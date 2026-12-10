@@ -60,9 +60,10 @@ async function initApi(): Promise<void> {
   }
 
   // A key is never sent to the default base URL, which the API client refuses: with a key in
-  // effect after setup (the one entered or one already set) and no base URL, nothing is saved.
+  // effect after setup (the one entered or one already set) and no base URL saved, nothing is
+  // saved. An `MTHDS_BASE_URL` in this shell does not count, since it does not persist.
   const keyInEffect = Boolean(apiKey) || Boolean(currentKey);
-  if (!baseUrl && keyInEffect && process.env.MTHDS_BASE_URL === undefined) {
+  if (!baseUrl && keyInEffect) {
     p.log.error(
       "An API key is set but no base URL is, and the key is not sent to the default " +
         `(${DEFAULT_BASE_URL}). Nothing was saved. Run setup again and enter the base URL of the ` +

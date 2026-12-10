@@ -4,7 +4,11 @@
 
 ### Changed
 
-- **Default base URL is a local runner (Breaking)**: when no option, no `MTHDS_BASE_URL` and no `base-url` in `~/.mthds/config` sets one, `MthdsApiClient`, `DEFAULT_API_BASE_URL` and the `mthds` CLI's API runner now use `http://localhost:8081`, a local `pipelex-api` runner on its default port, where they used `https://api.pipelex.com`. The hosted API is no longer the default target, and a key is never sent to the default: a client or API runner with an API key and no base URL set is refused with `client.not_configured` naming `base_url` (`mthds runner setup api` refuses to save such a setup and `mthds-agent doctor` reports it as an error), so a caller that relied on the implicit hosted default must now set `MTHDS_BASE_URL` (or `mthds config set base-url`) to `https://api.pipelex.com`.
+- **Default base URL is a local runner (Breaking)**: when no option, no `MTHDS_BASE_URL` and no `base-url` in `~/.mthds/config` sets one, `MthdsApiClient`, `DEFAULT_API_BASE_URL` and the `mthds` CLI's API runner now use `http://localhost:8081`, a local `pipelex-api` runner on its default port, where they used `https://api.pipelex.com`. The hosted API is no longer the default target, and a key is never sent to the default: a client or API runner with an API key and no base URL set is refused with `client.not_configured` naming `base_url` (`mthds runner setup api` and `mthds-agent runner setup api` refuse to save such a setup and `mthds-agent doctor` reports it as an error). A caller that relied on the implicit hosted default must now name `https://api.pipelex.com`: an SDK caller (`MthdsApiClient`) through `baseUrl` or `MTHDS_BASE_URL`, a user of the `mthds` and `mthds-agent` CLIs through `MTHDS_BASE_URL` or `mthds config set base-url`.
+
+### Fixed
+
+- **`mthds-agent runner setup api` answers once (Breaking)**: with `--base-url` it printed two JSON documents on stdout, one per setting; it now answers with one `{"success": true, "config": [...]}` holding the `base-url` and `api-key` entries as `config list` shows them, the key masked.
 
 ## [v0.42.0] - 2026-12-10
 

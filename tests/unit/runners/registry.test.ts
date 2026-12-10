@@ -15,10 +15,17 @@ vi.mock("../../../src/config/config.js", async (importOriginal) => {
       baseUrl: "https://api.pipelex.com",
       apiKey: "",
     })),
-    // The loaded config's base URL is one the user set (the file), unless a test says otherwise.
-    getConfigValue: vi.fn(() => ({ value: "https://api.pipelex.com", source: "file" })),
     findLegacyUrlKey: vi.fn(() => undefined),
     findLegacyApiKeyKey: vi.fn(() => undefined),
+  };
+});
+
+// The config file as the registry reads it: a base URL set, unless a test says otherwise.
+vi.mock("../../../src/config/config-file.js", async (importOriginal) => {
+  const original = await importOriginal<typeof import("../../../src/config/config-file.js")>();
+  return {
+    ...original,
+    readConfigFile: vi.fn(() => ({ MTHDS_BASE_URL: "https://api.pipelex.com" })),
   };
 });
 
@@ -26,11 +33,12 @@ vi.mock("../../../src/config/config.js", async (importOriginal) => {
 import { cliAppInfo, createRunner } from "../../../src/runners/registry.js";
 import { MTHDS_JS_VERSION } from "../../../src/version.js";
 import { isApiRunner, isPipelexRunner } from "../../../src/cli/commands/utils.js";
-import { getConfigValue, loadConfig } from "../../../src/config/config.js";
+import { loadConfig } from "../../../src/config/config.js";
+import { readConfigFile } from "../../../src/config/config-file.js";
 import { ProblemError } from "../../../src/problems/errors.js";
 
 const mockedLoadConfig = vi.mocked(loadConfig);
-const mockedGetConfigValue = vi.mocked(getConfigValue);
+const mockedReadConfigFile = vi.mocked(readConfigFile);
 
 describe("createRunner", () => {
   beforeEach(() => {
@@ -112,8 +120,8 @@ describe("createRunner base URL for the API runner", () => {
   }
 
   it("refuses a key when the base URL is only the default, sending nothing", () => {
+    mockedReadConfigFile.mockReturnValueOnce({ MTHDS_API_KEY: "saved-key" });
     mockedLoadConfig.mockReturnValueOnce(configWith("http://localhost:8081", "saved-key"));
-    mockedGetConfigValue.mockReturnValueOnce({ value: "http://localhost:8081", source: "default" });
     const fetchSpy = vi.spyOn(globalThis, "fetch");
     let caught: unknown;
     try {
@@ -128,21 +136,25 @@ describe("createRunner base URL for the API runner", () => {
   });
 
   it("reaches the default without a key", async () => {
+    mockedReadConfigFile.mockReturnValueOnce({});
     mockedLoadConfig.mockReturnValueOnce(configWith("http://localhost:8081", ""));
-    mockedGetConfigValue.mockReturnValueOnce({ value: "http://localhost:8081", source: "default" });
     expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://localhost:8081/health");
   });
 
   it("passes a base URL set in the config file through, key and all", async () => {
+    const file = { MTHDS_BASE_URL: "http://file-host:9001", MTHDS_API_KEY: "saved-key" };
+    mockedReadConfigFile.mockReturnValueOnce(file);
     mockedLoadConfig.mockReturnValueOnce(configWith("http://file-host:9001", "saved-key"));
-    mockedGetConfigValue.mockReturnValueOnce({ value: "http://file-host:9001", source: "file" });
     expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://file-host:9001/health");
+    // One read of the file serves both the settings and whether a base URL was set.
+    expect(mockedReadConfigFile).toHaveBeenCalledTimes(1);
+    expect(mockedLoadConfig).toHaveBeenCalledWith(file);
   });
 
   it("passes a base URL set in MTHDS_BASE_URL through, key and all", async () => {
     vi.stubEnv("MTHDS_BASE_URL", "http://env-host:9002");
+    mockedReadConfigFile.mockReturnValueOnce({ MTHDS_API_KEY: "saved-key" });
     mockedLoadConfig.mockReturnValueOnce(configWith("http://env-host:9002", "saved-key"));
-    mockedGetConfigValue.mockReturnValueOnce({ value: "http://env-host:9002", source: "env" });
     expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://env-host:9002/health");
   });
 });

@@ -158,7 +158,7 @@ The two runners keep their keys apart. The API runner reads its `api-key` (`MTHD
 
 There is ONE base URL — the host only, with no version prefix. The SDK composes every endpoint as `{base}/v1/{endpoint}`:
 
-- **`base-url`** — Self-hosted: `http://localhost:8081` (the default: a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner on this machine, on its default port). Pipelex Hosted API: `https://api.pipelex.com`. The default serves a keyless client only: with an API key set and no base URL set, the client refuses (`client.not_configured`, `base_url`) rather than send the key to the default, so set the base URL of the runner the key belongs to.
+- **`base-url`** — Self-hosted: `http://localhost:8081` (the default: a bare [`pipelex-api`](https://docs.pipelex.com/latest/api-server/) runner on this machine, on its default port). Pipelex Hosted API: `https://api.pipelex.com`. The default serves a keyless client only: with an API key set and no base URL set, the client refuses (`client.not_configured`, `base_url`) rather than send the key to the default, so set the base URL of the runner the key belongs to: `baseUrl` or `MTHDS_BASE_URL` for `MthdsApiClient`, `MTHDS_BASE_URL` or `mthds config set base-url` for the `mthds` and `mthds-agent` CLIs.
 
 You can also set values directly:
 

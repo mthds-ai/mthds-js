@@ -122,6 +122,15 @@ interface RawResponse {
  */
 export const DEFAULT_API_BASE_URL = DEFAULT_BASE_URL;
 
+/**
+ * Why a key with no base URL chosen is refused rather than sent to the default, and what to set.
+ * It never quotes the key.
+ */
+export const NO_BASE_URL_FOR_KEY_MESSAGE =
+  "An API key is set but no base URL is, and the key is not sent to the default " +
+  `(${DEFAULT_API_BASE_URL}). Set MTHDS_BASE_URL (or baseUrl) to the runner the key belongs to, ` +
+  "for example https://api.pipelex.com, or http://localhost:8081 for a local runner.";
+
 // The SDK composes every endpoint from one origin (MTHDS_BASE_URL): `{base}/v1/{endpoint}`.
 // The same paths are served by the Pipelex Hosted API (api.pipelex.com) and by a bare
 // self-hosted pipelex-api runner (localhost:8081) — the protocol surface is identical.
@@ -361,24 +370,16 @@ export class MthdsApiClient implements Runner {
     // A key belongs to the runner that issued it. With a key and no base URL chosen, the default
     // (a local runner) would receive a key that was most likely issued elsewhere, such as by a
     // hosted API, as a bearer token: refuse rather than send it. A keyless client keeps the default.
-    if (this.apiKey && options.baseUrl === undefined && process.env.MTHDS_BASE_URL === undefined) {
+    // `null` from an untyped caller counts as unset; an empty string stays a value, refused below.
+    const chosenBaseUrl = options.baseUrl ?? process.env.MTHDS_BASE_URL;
+    if (this.apiKey && chosenBaseUrl == null) {
       throw problemError(
         "client.not_configured",
         { setting: "base_url" },
-        {
-          message:
-            "An API key is set but no base URL is, and the key is not sent to the default " +
-            `(${DEFAULT_API_BASE_URL}). Set MTHDS_BASE_URL (or baseUrl) to the runner the key ` +
-            "belongs to, for example https://api.pipelex.com, or http://localhost:8081 for a " +
-            "local runner.",
-        },
+        { message: NO_BASE_URL_FOR_KEY_MESSAGE },
       );
     }
-    const normalizedBaseUrl = (
-      options.baseUrl ??
-      process.env.MTHDS_BASE_URL ??
-      DEFAULT_API_BASE_URL
-    ).replace(/\/+$/, "");
+    const normalizedBaseUrl = (chosenBaseUrl ?? DEFAULT_API_BASE_URL).replace(/\/+$/, "");
     // `config set base-url` validates host-only; direct SDK usage and
     // MTHDS_BASE_URL reach this constructor and must be held to the same rule,
     // or a path-prefixed value (e.g. `.../v1`) composes as `/v1/v1/...` and

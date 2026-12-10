@@ -152,10 +152,11 @@ export async function installMethod(options: {
     const ver = await runner.version().catch(() => null);
     const versionStr = ver ? `${ver.implementation} ${ver.implementation_version}` : "unknown";
     healthSpinner.stop(`Runner ${chalk.bold(runner.type)} is healthy (${versionStr})`);
-  } catch {
+  } catch (err) {
+    // The client's messages never quote the API key, and mask a base URL's credentials.
     healthSpinner.stop("Runner not available.");
     p.log.warning(
-      `No runner configured — skipping pipe validation.\n` +
+      `Runner not available — skipping pipe validation: ${err instanceof Error ? err.message : String(err)}\n` +
         `  Set up a runner with: ${chalk.cyan("npx mthds runner setup pipelex")}`,
     );
     runner = null;

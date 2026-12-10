@@ -135,8 +135,8 @@ function toFileValue(key: keyof MthdsConfig, value: string | boolean): string {
   return boolVal ? "1" : "0";
 }
 
-export function loadConfig(): MthdsConfig {
-  const file = readConfigFile();
+/** The resolved settings; `file` is the config file's entries, read here unless given. */
+export function loadConfig(file: Record<string, string> = readConfigFile()): MthdsConfig {
   const merged = { ...DEFAULTS } as Record<string, unknown>;
 
   // Apply file values

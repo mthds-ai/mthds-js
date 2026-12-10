@@ -30,7 +30,7 @@ There is a single configuration pair. The base URL is the **host only — no ver
 | `base-url` | `MTHDS_BASE_URL` | `http://localhost:8081` |
 | `api-key` | `MTHDS_API_KEY` | (empty) |
 
-The default base URL serves a keyless client only. A key belongs to the runner that issued it, so a client with an API key and no base URL set (no `baseUrl`, no `MTHDS_BASE_URL`, no `base-url` in the config file) is refused at construction with `client.not_configured` naming `base_url`, and nothing is sent: set the base URL of the runner the key belongs to, such as `https://api.pipelex.com`, or `http://localhost:8081` for a local runner that takes a key.
+The default base URL serves a keyless client only. A key belongs to the runner that issued it, so a client with an API key and no base URL set (no `baseUrl`, no `MTHDS_BASE_URL`, no `base-url` in the config file) is refused at construction with `client.not_configured` naming `base_url`, and nothing is sent: set the base URL of the runner the key belongs to, such as `https://api.pipelex.com`, or `http://localhost:8081` for a local runner that takes a key. In the SDK that is `baseUrl` or `MTHDS_BASE_URL`; for the `mthds` and `mthds-agent` CLIs it is `MTHDS_BASE_URL` or `mthds config set base-url`.
 
 So `execute` hits `<base>/v1/execute`, `validate` hits `<base>/v1/validate`, and so on. `/health` is the exception — it is origin-level, resolving to `<scheme>://<host>/health`, not under `/v1`.
 

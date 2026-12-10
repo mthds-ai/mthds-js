@@ -133,6 +133,23 @@ describe("MthdsApiClient constructor", () => {
     }
   });
 
+  it("refuses a keyed client whose baseUrl is null, as unset", () => {
+    vi.stubEnv("MTHDS_BASE_URL", undefined);
+    try {
+      let caught: unknown;
+      try {
+        new MthdsApiClient({ apiKey: "secret-key-value", baseUrl: null as unknown as string });
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(ProblemError);
+      expect((caught as ProblemError).problem.params).toEqual({ setting: "base_url" });
+      expect((caught as ProblemError).message).not.toContain("secret-key-value");
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("sends a keyless client with no base URL to a local runner on http://localhost:8081", async () => {
     vi.stubEnv("MTHDS_BASE_URL", undefined);
     vi.stubEnv("MTHDS_API_KEY", undefined);

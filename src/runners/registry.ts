@@ -1,5 +1,6 @@
 import { problemError } from "../problems/errors.js";
 import { loadConfig } from "../config/config.js";
+import { readConfigFile } from "../config/config-file.js";
 import { Runners } from "./types.js";
 import type { Runner, RunnerType } from "./types.js";
 import { MthdsApiClient } from "./api/client.js";
@@ -26,18 +27,24 @@ export function cliAppInfo(caller: CliCaller): AppInfo {
  * can reach the API without naming the binary it runs in.
  */
 export function createRunner(caller: CliCaller, type?: RunnerType, libraryDirs?: string[]): Runner {
-  const config = loadConfig();
+  // One read of the config file serves both the settings and whether a base URL was set.
+  const file = readConfigFile();
+  const config = loadConfig(file);
   const runnerType = type ?? config.runner;
 
   switch (runnerType) {
-    case Runners.API:
+    case Runners.API: {
       // The API client IS the API runner (parity D8). Defaults flow from the
-      // resolved config (file + env), so the CLI honors `~/.mthds/config`.
+      // resolved config (file + env), so the CLI honors `~/.mthds/config`. A base URL
+      // nobody set is passed as unset, so the client applies its own default and refuses
+      // a key with no base URL chosen rather than send it to that default.
+      const baseUrlSet = process.env.MTHDS_BASE_URL !== undefined || "MTHDS_BASE_URL" in file;
       return new MthdsApiClient({
-        baseUrl: config.baseUrl,
+        baseUrl: baseUrlSet ? config.baseUrl : undefined,
         apiKey: config.apiKey || undefined,
         appInfo: cliAppInfo(caller),
       });
+    }
     case Runners.PIPELEX:
       // The `pipelex` and `pipelex-agent` processes it starts for mthds-agent say so in their
       // usage statistics, as those the agent's passthrough starts do.

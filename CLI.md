@@ -361,7 +361,7 @@ Configuration values are resolved in this order: **environment variables > confi
 | Key | Environment Variable | Default | Description |
 |---|---|---|---|
 | `runner` | `MTHDS_RUNNER` | `pipelex` | Default runner (`api` or `pipelex`) |
-| `base-url` | `MTHDS_BASE_URL` | `https://api.pipelex.com` | API base URL — host only, no version prefix; endpoints compose as `{base}/v1/{endpoint}` |
+| `base-url` | `MTHDS_BASE_URL` | `http://localhost:8081` | API base URL — host only, no version prefix; endpoints compose as `{base}/v1/{endpoint}`. With an `api-key` set and no base URL set, the API runner refuses to run (`client.not_configured`, `base_url`) rather than send the key to the default |
 | `api-key` | `MTHDS_API_KEY` | (empty) | The API runner's authentication key. The pipelex runner never reads it: pipelex's hosted runs use `PIPELEX_API_KEY`, which [`mthds login`](#login) saves |
 | `telemetry` | `DISABLE_TELEMETRY`, `PIPELEX_USAGE_STATS`, `DO_NOT_TRACK` | `0` | Whether [usage statistics](#telemetry) are on. It reads and writes the machine's shared choice in `~/.mthds/usage-stats/`, never `~/.mthds/config`. `config set telemetry false` (or `0`, `no`, `off`) turns statistics off for every tool, as `mthds telemetry disable` does, and `true` (or `1`, `yes`, `on`) turns them back on, as `mthds telemetry enable` does. `config get telemetry` answers in the `DISABLE_TELEMETRY` encoding, `1` meaning off: from `env` while a variable keeps them off, from `file` while the machine's choice or a legacy `DISABLE_TELEMETRY=1` in `~/.mthds/config` does |
 
@@ -447,7 +447,7 @@ mthds runner setup <name>
 |---|---|---|---|
 | `name` | string | yes | Runner name (`api` or `pipelex`) |
 
-**For `api`:** interactively prompts for the API base URL (host only, e.g. `https://api.pipelex.com` or `http://localhost:8081`) and API key (masked input), then saves them to `~/.mthds/config`. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
+**For `api`:** interactively prompts for the API base URL (host only, e.g. `http://localhost:8081` or `https://api.pipelex.com`) and API key (masked input), then saves them to `~/.mthds/config`. An empty base URL leaves `base-url` unset, so the default `http://localhost:8081` applies, which serves a keyless setup only: with an API key entered or already set and no base URL, the command saves nothing and exits 1, asking for the base URL of the runner the key belongs to. An `MTHDS_BASE_URL` in the shell does not count, since it is not saved. This key is the API runner's own: it does not reach the pipelex runner, whose hosted runs use `PIPELEX_API_KEY` (see [Login](#login)).
 
 **For `pipelex`:** installs the pipelex CLI if not already present, then runs `pipelex init`, pipelex's interactive setup. When it sets up inference, `pipelex init` first asks where runs should execute, and its default answer, taken by pressing Enter, is the hosted Pipelex API: it then gets a Pipelex API key through the browser, unless one is already set, and configures no provider of your own. To run methods on this machine with your own provider keys, answer `2` (this machine) instead, and `pipelex init` goes on to the backends and their credentials. Either way, the answer becomes pipelex's `[run] execution` setting (see [Where the pipelex runner executes a run](#where-the-pipelex-runner-executes-a-run)).
 
@@ -586,7 +586,7 @@ You must provide either `address` or `--local`, but not both.
 The install flow is interactive:
 1. Resolves methods from the address or local directory: each method's whole tree, as the MTHDS standard's lister defines it from the method's directory, so its Python, templates, images and other files come with its `METHODS.toml` and bundles, and the files the standard leaves out (hidden files and folders, `__pycache__`, `node_modules`, virtual environments, nested repositories and packages, a run's inputs file named `inputs.json` or `inputs.toml`, and whatever a `.gitignore` or the manifest's `exclude` ignores) stay behind. A method whose tree the standard refuses, such as one holding a symbolic link, is skipped with the reason.
 2. Displays a summary of found methods, with each one's count of files and of bundles
-3. Checks that the configured runner is healthy, then validates each method's whole tree with it (`pipelex validate bundle` on the pipelex runner, `POST /v1/validate` on the API runner). If validation fails, the install is aborted. If the health check fails, the install goes on without validating and prints `No runner configured — skipping pipe validation`. On the pipelex runner, the health check currently always fails, because it runs `pipelex doctor -g` and `pipelex doctor` has no `-g` option, so methods are installed unvalidated.
+3. Checks that the configured runner is healthy, then validates each method's whole tree with it (`pipelex validate bundle` on the pipelex runner, `POST /v1/validate` on the API runner). If validation fails, the install is aborted. If the health check fails, the install goes on without validating and prints `Runner not available — skipping pipe validation: <the reason>`, such as an API key with no base URL set. On the pipelex runner, the health check currently always fails, because it runs `pipelex doctor -g` and `pipelex doctor` has no `-g` option, so methods are installed unvalidated.
 4. Prompts for install location (local `.mthds/methods/` or global `~/.mthds/methods/`)
 5. Writes each method's whole tree, every file with its exact bytes, into `<location>/<name>/`, replacing an earlier install of that method, so a file it no longer holds does not linger, and leaving the earlier install whole when the new one cannot be moved into place
 6. Optionally installs the pipelex runner (only if not already installed)
@@ -785,17 +785,17 @@ mthds-agent runner setup api --api-key <key> [--base-url <url>]
 | Option | Type | Required | Description |
 |---|---|---|---|
 | `--api-key <key>` | string | yes | API key for the Pipelex API |
-| `--base-url <url>` | string | no | API base URL — host only, no version prefix (uses the hosted default if omitted) |
+| `--base-url <url>` | string | no | API base URL — host only, no version prefix. Optional: when omitted, the base URL saved in `~/.mthds/config` is kept. With none saved, the command refuses (`client.not_configured`, `base_url`) and saves nothing, since the key is never sent to the default `http://localhost:8081`; an `MTHDS_BASE_URL` in the shell does not count, as it is not saved |
 
-The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). The command answers as `mthds-agent config set api-key` does, with the key masked.
+The key is saved as the API runner's `api-key` in `~/.mthds/config`. The pipelex runner does not read it: its hosted runs use `PIPELEX_API_KEY` from pipelex's own `.env` (see [Login](#login)). Without `--base-url` and with no base URL saved in the config file (an `MTHDS_BASE_URL` in the shell does not count), the command refuses with `client.not_configured` naming `base_url` and saves nothing, since the API runner never sends a key to the default base URL; an invalid `--base-url` is refused as `config set base-url` refuses it, and nothing is saved either. The command answers once, as `{"success": true, "config": [...]}` with the `base-url` and `api-key` entries as `config list` shows them, the key masked.
 
 **Examples:**
 
 ```bash
-# Hosted (defaults)
-mthds-agent runner setup api --api-key sk-my-api-key
+# Pipelex Hosted API
+mthds-agent runner setup api --api-key sk-my-api-key --base-url https://api.pipelex.com
 
-# Self-hosted bare runner
+# Self-hosted bare runner on this machine (the default base URL)
 mthds-agent runner setup api --api-key sk-my-api-key --base-url http://localhost:8081
 ```
 

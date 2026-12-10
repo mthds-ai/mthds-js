@@ -10,6 +10,7 @@ import {
   getConfigValue,
   isValidBaseUrl,
   setConfigValue,
+  unsetConfigValue,
 } from "../../config/config.js";
 import { Runners, RUNNER_NAMES } from "../../runners/types.js";
 import { maskSecret, maskUrlCredentials } from "../../config/secrets.js";
@@ -23,9 +24,9 @@ async function initApi(): Promise<void> {
   const { value: currentKey } = getConfigValue("apiKey");
 
   const validateUrl = (val: string | undefined): string | undefined => {
-    if (!val) return undefined; // empty resets to the default
+    if (!val) return undefined; // empty leaves base-url unset, so the default applies
     if (!isValidBaseUrl(val)) {
-      return "Must be a host-only http(s) URL — no path (e.g. https://api.pipelex.com)";
+      return "Must be a host-only http(s) URL — no path (e.g. http://localhost:8081)";
     }
     return undefined;
   };
@@ -34,7 +35,7 @@ async function initApi(): Promise<void> {
   // the prompt would print them.
   const shownBaseUrl = maskUrlCredentials(currentBaseUrl);
   const baseUrl = await p.text({
-    message: "API base URL (host only, e.g. https://api.pipelex.com or http://localhost:8081)",
+    message: "API base URL (host only, e.g. http://localhost:8081 or https://api.pipelex.com)",
     placeholder: shownBaseUrl,
     initialValue:
       baseUrlSource !== "default" && shownBaseUrl === currentBaseUrl ? currentBaseUrl : "",
@@ -58,9 +59,27 @@ async function initApi(): Promise<void> {
     process.exit(0);
   }
 
-  // Always persist: a non-empty value is saved; an emptied field resets a
-  // previously-saved custom URL back to the default.
-  setConfigValue("baseUrl", (baseUrl as string) || DEFAULT_BASE_URL);
+  // A key is never sent to the default base URL, which the API client refuses: with a key in
+  // effect after setup (the one entered or one already set) and no base URL saved, nothing is
+  // saved. An `MTHDS_BASE_URL` in this shell does not count, since it does not persist.
+  const keyInEffect = Boolean(apiKey) || Boolean(currentKey);
+  if (!baseUrl && keyInEffect) {
+    p.log.error(
+      "An API key is set but no base URL is, and the key is not sent to the default " +
+        `(${DEFAULT_BASE_URL}). Nothing was saved. Run setup again and enter the base URL of the ` +
+        "runner the key belongs to, for example https://api.pipelex.com, or " +
+        "http://localhost:8081 for a local runner.",
+    );
+    process.exit(1);
+  }
+
+  // A non-empty value is saved; an emptied field removes a saved base URL, so the default
+  // applies, which serves a keyless setup only.
+  if (baseUrl) {
+    setConfigValue("baseUrl", baseUrl as string);
+  } else {
+    unsetConfigValue("baseUrl");
+  }
   if (apiKey) {
     setConfigValue("apiKey", apiKey as string);
   }

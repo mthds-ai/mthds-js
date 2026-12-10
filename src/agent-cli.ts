@@ -32,7 +32,12 @@ import { agentUpgrade } from "./agent/commands/upgrade.js";
 import { agentBootstrap } from "./agent/commands/bootstrap.js";
 import { agentCodexHook } from "./agent/commands/codex-hook.js";
 import { agentCodexApplyConfig } from "./agent/commands/codex-config.js";
-import { agentConfigGet, agentConfigList, agentConfigSet } from "./agent/commands/config.js";
+import {
+  agentConfigGet,
+  agentConfigList,
+  agentConfigSet,
+  agentRunnerSetupApi,
+} from "./agent/commands/config.js";
 import { agentInstall } from "./agent/commands/install.js";
 import { agentPublish } from "./agent/commands/publish.js";
 import { agentShare } from "./agent/commands/share.js";
@@ -420,14 +425,11 @@ runnerSetup
   .requiredOption("--api-key <key>", "API key for the Pipelex API")
   .option(
     "--base-url <url>",
-    "API base URL — host only, no version prefix (optional, uses the hosted default if omitted)",
+    "API base URL — host only, no version prefix (optional; when omitted, the base URL saved in ~/.mthds/config is kept, and with none saved the command refuses and saves nothing, since the key is never sent to the default http://localhost:8081; an MTHDS_BASE_URL in the shell does not count, as it is not saved)",
   )
   .exitOverride()
   .action(async (options: { apiKey: string; baseUrl?: string }) => {
-    if (options.baseUrl) {
-      await agentConfigSet("base-url", options.baseUrl);
-    }
-    await agentConfigSet("api-key", options.apiKey);
+    await agentRunnerSetupApi(options.apiKey, options.baseUrl);
   });
 
 // ── mthds-agent plxt <cmd> [args...] ─────────────────────────────────

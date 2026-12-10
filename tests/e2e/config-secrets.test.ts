@@ -120,16 +120,90 @@ describe("mthds-agent config never answers a secret whole", () => {
     });
   });
 
-  it("masks the key runner setup api saved", () => {
-    const { stdout, status } = run(AGENT_CLI, ["runner", "setup", "api", "--api-key", DUMMY_KEY]);
+  it("masks the key runner setup api saved, answering once with both settings", () => {
+    const { stdout, status } = run(AGENT_CLI, [
+      "runner",
+      "setup",
+      "api",
+      "--api-key",
+      DUMMY_KEY,
+      "--base-url",
+      "https://api.example.com",
+    ]);
     expect(status).toBe(0);
     expect(stdout).not.toContain(DUMMY_KEY);
     expect(JSON.parse(stdout)).toEqual({
       success: true,
-      key: "api-key",
-      value: DUMMY_KEY_MASKED,
-      masked: true,
+      config: [
+        { key: "base-url", value: "https://api.example.com", source: "file" },
+        { key: "api-key", value: DUMMY_KEY_MASKED, masked: true, source: "file" },
+      ],
     });
+  });
+
+  it("refuses runner setup api with a key and no base URL set, saving nothing", () => {
+    const refused = run(AGENT_CLI, [
+      "--error-format",
+      "json",
+      "runner",
+      "setup",
+      "api",
+      "--api-key",
+      DUMMY_KEY,
+    ]);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout + refused.stderr).not.toContain(DUMMY_KEY);
+    expect(refused.stderr).toContain("client.not_configured");
+    expect(refused.stderr).toContain("base_url");
+    expect(agent(["config", "get", "api-key"])).toEqual({
+      key: "api-key",
+      value: "",
+      source: "default",
+    });
+  });
+
+  it("refuses runner setup api with a key and a base URL only in the shell, saving nothing", () => {
+    const refused = run(
+      AGENT_CLI,
+      ["--error-format", "json", "runner", "setup", "api", "--api-key", DUMMY_KEY],
+      { MTHDS_BASE_URL: "https://api.example.com" },
+    );
+    expect(refused.status).not.toBe(0);
+    expect(refused.stdout + refused.stderr).not.toContain(DUMMY_KEY);
+    expect(refused.stderr).toContain("base_url");
+    expect(agent(["config", "get", "api-key"])["value"]).toBe("");
+    expect(agent(["config", "get", "base-url"])["source"]).toBe("default");
+  });
+
+  it("accepts runner setup api with no --base-url when the config file holds one, keeping it", () => {
+    agent(["config", "set", "base-url", "https://saved.example.com"]);
+    const { stdout, status } = run(AGENT_CLI, ["runner", "setup", "api", "--api-key", DUMMY_KEY]);
+    expect(status).toBe(0);
+    expect(JSON.parse(stdout)).toEqual({
+      success: true,
+      config: [
+        { key: "base-url", value: "https://saved.example.com", source: "file" },
+        { key: "api-key", value: DUMMY_KEY_MASKED, masked: true, source: "file" },
+      ],
+    });
+  });
+
+  it("refuses runner setup api with an invalid base URL, saving nothing", () => {
+    const refused = run(AGENT_CLI, [
+      "--error-format",
+      "json",
+      "runner",
+      "setup",
+      "api",
+      "--api-key",
+      DUMMY_KEY,
+      "--base-url",
+      "https://api.example.com/v1",
+    ]);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain("invalid_base_url");
+    expect(agent(["config", "get", "api-key"])["value"]).toBe("");
+    expect(agent(["config", "get", "base-url"])["source"]).toBe("default");
   });
 
   it("never reports the API key in doctor, even masked", () => {

@@ -22,8 +22,8 @@ export { parseDotenv, serializeDotenv };
 export interface MthdsConfig {
   runner: RunnerType;
   /**
-   * API base URL — host only, NO version prefix (e.g. `https://api.pipelex.com`
-   * or `http://localhost:8081`). Every endpoint composes as
+   * API base URL — host only, NO version prefix (e.g. `http://localhost:8081`
+   * or `https://api.pipelex.com`). Every endpoint composes as
    * `{baseUrl}/v1/{endpoint}`; `/health` resolves to the origin root.
    */
   baseUrl: string;
@@ -61,8 +61,12 @@ const FILE_KEYS: Record<keyof MthdsConfig, string> = {
   updateCheck: "MTHDS_UPDATE_CHECK",
 };
 
-/** Hosted default — host only; endpoints compose as `{base}/v1/{endpoint}`. */
-export const DEFAULT_BASE_URL = "https://api.pipelex.com";
+/**
+ * Default base URL — a local runner on Pipelex's runner port, so the open standard's SDK names no
+ * hosted service by default. Host only; endpoints compose as `{base}/v1/{endpoint}`. The one
+ * source of the default: the API client's `DEFAULT_API_BASE_URL` is this value.
+ */
+export const DEFAULT_BASE_URL = "http://localhost:8081";
 
 /** Defaults */
 const DEFAULTS: MthdsConfig = {
@@ -131,8 +135,8 @@ function toFileValue(key: keyof MthdsConfig, value: string | boolean): string {
   return boolVal ? "1" : "0";
 }
 
-export function loadConfig(): MthdsConfig {
-  const file = readConfigFile();
+/** The resolved settings; `file` is the config file's entries, read here unless given. */
+export function loadConfig(file: Record<string, string> = readConfigFile()): MthdsConfig {
   const merged = { ...DEFAULTS } as Record<string, unknown>;
 
   // Apply file values
@@ -187,6 +191,20 @@ export function setConfigValue(key: ConfigKey, value: string): void {
   } else {
     file[fileKey] = value;
   }
+  writeSettings(file);
+}
+
+/** Remove a setting from the config file, so its environment variable or default applies. */
+export function unsetConfigValue(key: keyof MthdsConfig): void {
+  const file = readConfigFile();
+  const fileKey = FILE_KEYS[key];
+  if (!(fileKey in file)) return;
+  delete file[fileKey];
+  writeSettings(file);
+}
+
+/** Write the config file for a change of one of its settings. */
+function writeSettings(file: Record<string, string>): void {
   // The legacy opt-out is migrated when the file is newer than its marker. A write for another
   // setting leaves `DISABLE_TELEMETRY` as it was, so an opt-out already carried into the shared
   // state, or turned back on since by any tool's `enable`, is dated past the write again rather

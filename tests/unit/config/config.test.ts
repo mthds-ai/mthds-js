@@ -58,7 +58,7 @@ describe("config", () => {
       const { loadConfig } = await importConfig();
       const config = loadConfig();
       expect(config.runner).toBe("pipelex");
-      expect(config.baseUrl).toBe("https://api.pipelex.com");
+      expect(config.baseUrl).toBe("http://localhost:8081");
       expect(config.apiKey).toBe("");
       expect(config).not.toHaveProperty("telemetry");
       expect(config.autoUpgrade).toBe(false);
@@ -79,7 +79,7 @@ describe("config", () => {
       expect(config.runner).toBe("api");
       expect(config.apiKey).toBe("my-secret-key");
       // baseUrl should still be the default
-      expect(config.baseUrl).toBe("https://api.pipelex.com");
+      expect(config.baseUrl).toBe("http://localhost:8081");
     });
 
     it("env vars override file values", async () => {
@@ -116,24 +116,24 @@ describe("config", () => {
       mkdirSync(configDir, { recursive: true });
       writeFileSync(
         join(configDir, "config"),
-        "# This is a comment\n\nMTHDS_API_KEY=test-key\n\n# Another comment\nMTHDS_BASE_URL=http://localhost:8081\n",
+        "# This is a comment\n\nMTHDS_API_KEY=test-key\n\n# Another comment\nMTHDS_BASE_URL=http://file-host:8081\n",
         "utf-8",
       );
 
       const { loadConfig } = await importConfig();
       const config = loadConfig();
       expect(config.apiKey).toBe("test-key");
-      expect(config.baseUrl).toBe("http://localhost:8081");
+      expect(config.baseUrl).toBe("http://file-host:8081");
     });
 
     it("reads baseUrl from the config file", async () => {
       const configDir = join(tempHome, ".mthds");
       mkdirSync(configDir, { recursive: true });
-      writeFileSync(join(configDir, "config"), "MTHDS_BASE_URL=http://localhost:8081\n", "utf-8");
+      writeFileSync(join(configDir, "config"), "MTHDS_BASE_URL=http://file-host:8081\n", "utf-8");
 
       const { loadConfig } = await importConfig();
       const config = loadConfig();
-      expect(config.baseUrl).toBe("http://localhost:8081");
+      expect(config.baseUrl).toBe("http://file-host:8081");
     });
 
     it("env MTHDS_BASE_URL overrides the file value", async () => {
@@ -155,7 +155,7 @@ describe("config", () => {
     it("returns default source when no file or env", async () => {
       const { getConfigValue } = await importConfig();
       const result = getConfigValue("baseUrl");
-      expect(result.value).toBe("https://api.pipelex.com");
+      expect(result.value).toBe("http://localhost:8081");
       expect(result.source).toBe("default");
     });
 

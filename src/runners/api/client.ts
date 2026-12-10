@@ -49,7 +49,7 @@ import {
 import type { JsonReading } from "../../problems/read.js";
 import type { Problem } from "../../problems/types.js";
 import { networkErrorCode, provesNothingSent } from "./transport.js";
-import { isValidBaseUrl } from "../../config/config.js";
+import { DEFAULT_BASE_URL, isValidBaseUrl } from "../../config/config.js";
 import { maskUrlCredentials } from "../../config/secrets.js";
 import { assertOneMethodSource, hasMethodSource } from "../../protocol/options.js";
 import { buildUserAgent } from "./user-agent.js";
@@ -73,10 +73,12 @@ export interface MthdsApiClientOptions {
   /** API key (Bearer). Falls back to `MTHDS_API_KEY`. Optional for anonymous bare runners. */
   apiKey?: string;
   /**
-   * API base URL — host only, NO version prefix (e.g. `https://api.pipelex.com`
-   * or `http://localhost:8081`). Every endpoint composes as
-   * `{baseUrl}/v1/{endpoint}`. Falls back to `MTHDS_BASE_URL`, then the hosted
-   * default.
+   * API base URL — host only, NO version prefix (e.g. `http://localhost:8081`
+   * or `https://api.pipelex.com`). Every endpoint composes as
+   * `{baseUrl}/v1/{endpoint}`. Falls back to `MTHDS_BASE_URL`, then
+   * `DEFAULT_API_BASE_URL`, a local runner on `http://localhost:8081`. A client with an
+   * API key but neither is refused (`client.not_configured`, `base_url`): the key is never
+   * sent to the default.
    */
   baseUrl?: string;
   /**
@@ -114,8 +116,20 @@ interface RawResponse {
   body: string;
 }
 
-/** Hosted default — the SDK composes every endpoint as `{base}/v1/{endpoint}`. */
-export const DEFAULT_API_BASE_URL = "https://api.pipelex.com";
+/**
+ * Default base URL — a local runner on `http://localhost:8081`, Pipelex's runner port. The SDK
+ * composes every endpoint as `{base}/v1/{endpoint}`. The same value as the config's default.
+ */
+export const DEFAULT_API_BASE_URL = DEFAULT_BASE_URL;
+
+/**
+ * Why a key with no base URL chosen is refused rather than sent to the default, and what to set.
+ * It never quotes the key.
+ */
+export const NO_BASE_URL_FOR_KEY_MESSAGE =
+  "An API key is set but no base URL is, and the key is not sent to the default " +
+  `(${DEFAULT_API_BASE_URL}). Set MTHDS_BASE_URL (or baseUrl) to the runner the key belongs to, ` +
+  "for example https://api.pipelex.com, or http://localhost:8081 for a local runner.";
 
 // The SDK composes every endpoint from one origin (MTHDS_BASE_URL): `{base}/v1/{endpoint}`.
 // The same paths are served by the Pipelex Hosted API (api.pipelex.com) and by a bare
@@ -353,11 +367,19 @@ export class MthdsApiClient implements Runner {
         },
       );
     }
-    const normalizedBaseUrl = (
-      options.baseUrl ??
-      process.env.MTHDS_BASE_URL ??
-      DEFAULT_API_BASE_URL
-    ).replace(/\/+$/, "");
+    // A key belongs to the runner that issued it. With a key and no base URL chosen, the default
+    // (a local runner) would receive a key that was most likely issued elsewhere, such as by a
+    // hosted API, as a bearer token: refuse rather than send it. A keyless client keeps the default.
+    // `null` from an untyped caller counts as unset; an empty string stays a value, refused below.
+    const chosenBaseUrl = options.baseUrl ?? process.env.MTHDS_BASE_URL;
+    if (this.apiKey && chosenBaseUrl == null) {
+      throw problemError(
+        "client.not_configured",
+        { setting: "base_url" },
+        { message: NO_BASE_URL_FOR_KEY_MESSAGE },
+      );
+    }
+    const normalizedBaseUrl = (chosenBaseUrl ?? DEFAULT_API_BASE_URL).replace(/\/+$/, "");
     // `config set base-url` validates host-only; direct SDK usage and
     // MTHDS_BASE_URL reach this constructor and must be held to the same rule,
     // or a path-prefixed value (e.g. `.../v1`) composes as `/v1/v1/...` and

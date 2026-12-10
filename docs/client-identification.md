@@ -36,6 +36,7 @@ An integrator building on `MthdsApiClient` can put its own name in front of the 
 import { MthdsApiClient } from "mthds";
 
 const client = new MthdsApiClient({
+  baseUrl: "https://api.pipelex.com",
   apiKey: process.env.MTHDS_API_KEY,
   appInfo: { name: "acme-invoicer", version: "1.4.0", url: "https://acme.example", details: ["batch"] },
 });

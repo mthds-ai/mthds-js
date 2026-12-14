@@ -177,7 +177,7 @@ describe("pipe-hint vocabularies", () => {
 
   it("is warned about with the registry's reasons, one unknown and one inapplicable per pipe key", () => {
     // The advisory finding a validating implementation reports for a pipe key or word: the
-    // vendored 11.2.0 registry carries both reasons of every pipe key.
+    // vendored registry carries both reasons of every pipe key.
     const reasons = CORE_REGISTRY["method.hint_invalid"].params["reason"]?.values;
     for (const key of PIPE_HINT_KEYS) {
       expect(reasons).toContain(`unknown_${key}`);

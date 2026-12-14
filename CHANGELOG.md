@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **Standard version `12.0.0` and the core error registry `12.0.0` (Breaking)**: `MTHDS_STANDARD_VERSION` moves from `11.2.0` to `12.0.0`, so `mthds package init` writes `mthds_version = ">=12.0.0"`, the standard's own complete manifest example, which now carries that floor, validates, and a manifest capped below it, such as an exact `11.2.0`, `~11.2.0`, `^11.0.0`, `11.*` or `>=11.2.0, <12.0.0`, is no longer satisfied and the installer skips its method, while `>=11.2.0` still is. The native set is still the one pinned at `10.0.0`, and the rules `12.0.0` adds on a PipeCompose construct that reads an optional input are the runner's to enforce. The package vendors the registry of the `v12.0.0` release, and `MTHDS_ERROR_REGISTRY_VERSION` and `MTHDS_ERROR_REGISTRY_TARGET_VERSION` are `12.0.0`.
+- **`method.optional_unhandled` names a construct field (Breaking)**: its `site` parameter gains `construct_field`, which a runner reports when a `from` path of a PipeCompose construct reads an optional input into a required field or under `list_to_dict_keyed_by`. Code that matches exhaustively on the site must add a `construct_field` arm. The code's next-step sentences now name every remedy: guarding the input where it is used, declaring the receiving side optional, or making the input itself no longer optional.
+
 ## [v0.43.0] - 2026-12-10
 
 ### Changed

@@ -1,0 +1,25 @@
+CHANGELOG.md
+  s_c8d47beea838f5::t_b60afcf8985aa4 7-8
+package-lock.json
+  s_c8d47beea838f5::t_a70448033322b3 18,2487-2489
+package.json
+  s_c8d47beea838f5::t_c67a377a41b1ef 61
+pnpm-lock.yaml
+  s_c8d47beea838f5::t_c047c0a548aab8 30
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.5",
+  "base_commit_sha": "d9b45fa931c03cc9e6b6f7521f65f09352ff84bb",
+  "prompts": {},
+  "sessions": {
+    "s_c8d47beea838f5": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "d1be0f27-753b-4065-91fc-de462efa63ac",
+        "model": "claude-opus-5-5"
+      },
+      "human_author": "Thomas Hebrard <thomas@pipelex.com>"
+    }
+  }
+}

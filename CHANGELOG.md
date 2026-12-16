@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Locked dependency versions**: the lockfiles now resolve `axios`, `follow-redirects`, `form-data`, `smol-toml`, `zod`, `cross-spawn`, `js-yaml`, `postcss`, `source-map-js`, `brace-expansion`, `minimatch`, `vite`, `esbuild` and `vitest` to their current patched releases within the declared ranges, and the development dependencies `vitest` and `@vitest/coverage-v8` now require `^4.1.12`. The published package's runtime dependency ranges are unchanged.
+
 ## [v0.44.0] - 2026-12-14
 
 ### Changed

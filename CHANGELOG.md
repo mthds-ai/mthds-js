@@ -4,7 +4,8 @@
 
 ### Fixed
 
-- **Locked dependency versions**: the lockfiles now resolve `axios`, `follow-redirects`, `form-data`, `smol-toml`, `zod`, `cross-spawn`, `js-yaml`, `postcss`, `source-map-js`, `brace-expansion`, `minimatch`, `vite`, `esbuild` and `vitest` to their current patched releases within the declared ranges, and the development dependencies `vitest` and `@vitest/coverage-v8` now require `^4.1.12`. The published package's runtime dependency ranges are unchanged.
+- **`smol-toml` requires `^1.9.1`**: the runtime dependency that parses `METHODS.toml`, including a remote dependency's manifest, now requires `^1.9.1` instead of `^1.6.0`, so an install can no longer keep an older parser that a malformed manifest could stall.
+- **Locked dependency versions**: the lockfiles now resolve `axios`, `follow-redirects`, `form-data`, `zod`, `cross-spawn`, `js-yaml`, `postcss`, `source-map-js`, `brace-expansion`, `minimatch`, `vite`, `esbuild` and `vitest` to patched releases within the declared ranges, and the development dependencies `vitest` and `@vitest/coverage-v8` now require `^4.1.12`.
 
 ## [v0.44.0] - 2026-12-14
 

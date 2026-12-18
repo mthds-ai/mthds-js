@@ -467,7 +467,7 @@ program
   .argument("[path]", "Method directory or .mthds file (defaults to the current directory)", ".")
   .option(
     "--main-pipe <ref>",
-    "The pipe to read as the main pipe (defaults to the manifest's main_pipe, resolved through its exports as a run resolves it, else, with no manifest, the bundles' main_pipe)",
+    "The pipe to read as the main pipe (defaults to the manifest's main_pipe, resolved through its exports as a run resolves it, else, with no manifest, the one main_pipe the bundles declare)",
   )
   .exitOverride()
   .action(async (path: string, options: { mainPipe?: string }) => {

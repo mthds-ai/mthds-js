@@ -140,7 +140,7 @@ export function assertOneMethodSource(options: RunOptions): void {
 /**
  * Does the request carry a method to load? A non-empty `files` map or a `tree`
  * holding a file satisfies the "something to run" precondition on its own, since
- * the runner then starts at the method's `main_pipe` when no `pipe_code` is given.
+ * the runner then starts at the method's entry pipe when no `pipe_code` is given.
  * Unlike {@link assertOneMethodSource}, this keys off a RUNNABLE payload: an empty
  * map or tree carries no method, so it does not satisfy the precondition.
  */

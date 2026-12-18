@@ -94,10 +94,16 @@ export interface PipeIORequest extends CrateRequestBase {
   method_id?: string;
   /**
    * The pipe to describe, as a QUALIFIED `domain.pipe_code` ref. Omit it and the
-   * server's selection chain decides: the `main_pipe` of the `METHODS.toml` at the
-   * tree's root, else the tree's single `main_pipe` declaration. A ref that names no
-   * pipe, and (without `all_pipes`) a chain that finds no entry pipe or several, are
-   * input `422`s typed by {@link PIPE_SELECTION_CODES}, not malformed requests.
+   * server describes the method's entry pipe, the one a run naming no pipe starts at:
+   * in a method with a `METHODS.toml` at the tree's root, the manifest's `main_pipe`, in
+   * a domain exporting it, and nothing else; only in a method with no manifest, the one
+   * `main_pipe` its bundles declare.
+   *
+   * A ref that names no pipe, and (without `all_pipes`) an omitted one where the method
+   * has no entry pipe, are `422`s and not malformed requests, coded by one of
+   * {@link PIPE_SELECTION_CODES}, save where the manifest's own `main_pipe` is at fault:
+   * `method.package_invalid` when no domain exports it, `method.pipe_unresolved` when the
+   * domains exporting it do not define it, and `method.ref_ambiguous` when several do.
    */
   pipe_ref?: string;
   /**
@@ -114,10 +120,15 @@ export interface PipeIORequest extends CrateRequestBase {
 }
 
 /**
- * The codes of a refused pipe selection: the selected pipe is not in the method, the selection
- * matches several pipes, or the request selects none and the method gives no main pipe. Each is
- * the caller's to fix, by selecting another pipe. Branch on these codes, never on the message:
- * the problem's parameters list the candidates.
+ * The codes of a refused pipe selection: the selected pipe is not in the method, the bare code
+ * selected matches pipes of several domains, or the request selects none and the method declares
+ * no single pipe to start at (its manifest declares no `main_pipe`, or, with no manifest, its
+ * bundles declare none or several). Each is the caller's to fix, by selecting another pipe.
+ * Branch on these codes, never on the message: the problem's parameters list the candidates.
+ *
+ * A manifest's `main_pipe` that gives no single pipe is the method's fault rather than the
+ * selection's, so a request selecting none is then refused under a code outside this set:
+ * `method.package_invalid`, `method.pipe_unresolved` or `method.ref_ambiguous`.
  */
 export const PIPE_SELECTION_CODES: ReadonlySet<string> = new Set([
   "request.pipe_not_found",
@@ -169,7 +180,7 @@ export interface PipeIOValidReport {
   /**
    * The qualified ref the selection resolved, read off the resolved pipe and never
    * echoed from the request. `null` only under `all_pipes` when no pipe was
-   * requested and the method declares no single entry pipe.
+   * requested and the method has no entry pipe.
    */
   pipe_ref: string | null;
   /** The standard's pipe I/O contracts, keyed by qualified `pipe_ref`. */
@@ -179,10 +190,15 @@ export interface PipeIOValidReport {
   /** The standard's output-form descriptors, keyed by qualified `pipe_ref`. */
   output_form: OutputForm;
   /**
-   * The method's own entry pipe: the selection chain without the request's
-   * `pipe_ref`. A request that omits `pipe_ref` answers `pipe_ref === default_pipe_ref`;
-   * a stated `null` when the chain finds none or several. Not `validate`'s field of
-   * the same name, which is the run default.
+   * The method's own entry pipe, the one a run naming no pipe starts at, whatever
+   * `pipe_ref` the request named: the `main_pipe` of the `METHODS.toml` at the tree's
+   * root, in a domain exporting it, or, in a method with no manifest, the one
+   * `main_pipe` its bundles declare. A request that omits `pipe_ref` answers
+   * `pipe_ref === default_pipe_ref`. A stated `null` when the method has no entry pipe,
+   * such as one whose manifest declares no `main_pipe`, whatever its bundles declare,
+   * and beside a named `pipe_ref` when the manifest cannot be read. `validate`'s field
+   * of the same name follows the same rule for a method tree, and is absent where this
+   * one is `null`.
    */
   default_pipe_ref: string | null;
   /** Qualified refs of every pipe of the method still declared as a signature. */

@@ -5,7 +5,7 @@
  * resolves what a command line names into one). The local pipelex runner reads
  * files from disk, so `materializeMethodFiles` writes such a map back into a
  * directory of its own, its Python, templates and other files beside its
- * bundles; pipelex then lists that directory and chooses the bundle to start at.
+ * bundles; pipelex then lists that directory as the method's tree.
  */
 
 import { mkdirSync, writeFileSync } from "node:fs";

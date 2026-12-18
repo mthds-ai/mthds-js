@@ -495,8 +495,8 @@ export class PipelexRunner implements Runner {
         // bundles). A bundle the caller named runs, with the tree's directory as its
         // library so its files resolve. With none named, pipelex is handed the
         // directory and chooses where the run starts by the protocol's rule: the
-        // manifest's `main_pipe`, else the one `main_pipe` the bundles declare,
-        // refusing a tree where that is ambiguous.
+        // manifest's `main_pipe`, or, in a method with no manifest, the one `main_pipe`
+        // the bundles declare, refusing a method with no single pipe to start at.
         if (bundleMain != null) {
           args.push("bundle", bundlePathIn(options, directory, bundleMain), "-L", directory);
         } else {
@@ -598,8 +598,8 @@ export class PipelexRunner implements Runner {
     }
     const tmp = makeTmpDir();
     try {
-      // pipelex is handed the tree's directory, so it chooses the bundle to start at
-      // and loads the directory beside it, refusing a tree where the choice is ambiguous.
+      // pipelex is handed the tree's directory and validates every bundle of it, so the
+      // method needs no pipe to start at.
       const directory = (await methodDirectory(source, tmp))!;
       const args = ["validate", "bundle", directory];
       if (allowSignatures) {

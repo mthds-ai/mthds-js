@@ -130,8 +130,12 @@ export function encodeOutcomeKey(key: string): string {
 
 type Walked = { output: string | null; eachOutputs: [string, string][] } | null;
 
-const TEMPLATE_BLOCK = /\{\{([\s\S]*?)\}\}|\{%([\s\S]*?)%\}/g;
 const STRING_LITERAL = /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g;
+/** A template's `{{ … }}` and `{% … %}` blocks, a closing mark inside a quoted string not ending one. */
+const TEMPLATE_BLOCK = new RegExp(
+  String.raw`\{\{((?:${STRING_LITERAL.source}|[^"'}]|\}(?!\}))*)\}\}|\{%((?:${STRING_LITERAL.source}|[^"'%]|%(?!\}))*)%\}`,
+  "g",
+);
 const ROOT_NAME = /(?<![.\w])[A-Za-z_][A-Za-z0-9_]*/g;
 
 /** The names a condition's routing uses as the root of a variable, a name inside a quoted string not counting. */
@@ -226,6 +230,12 @@ class Walker {
       return null;
     }
     if (pipe === "dependency") {
+      this.diagnostics.push({
+        severity: "warning",
+        code: "unresolved-dependency",
+        message: `pipe "${ref}" belongs to a dependency, which is not read: its site reads and makes values of no known concept`,
+        path,
+      });
       const site = this.addSite({ path, parent, pipe: null, pipeType: SIGNATURE_TYPE, reads: [] });
       const name = resultName ?? "output";
       site.writes = [this.mint(`${path}:${name}`, name, null, path, "output")];
@@ -321,8 +331,8 @@ class Walker {
     let last: string | null = null;
     // The private names its steps carrying a dotted `batch_over` have taken.
     const privateNames = new Set<string>();
-    pipe.steps.forEach((step, index) => {
-      const path = `${site.path}/step_${index + 1}`;
+    pipe.steps.forEach((step) => {
+      const path = `${site.path}/step_${step.index + 1}`;
       if (step.kind === "binding") {
         const rootName = step.from.split(".")[0];
         const root = this.lookup(scope, rootName, null);
@@ -374,11 +384,11 @@ class Walker {
   ): Walked {
     const results: { sub: SubPipeDecl; output: string | null }[] = [];
     const privateNames = new Set<string>();
-    pipe.branches.forEach((sub, index) => {
+    pipe.branches.forEach((sub) => {
       const result = this.subPipe(
         sub,
         pipe.domain,
-        `${site.path}/branch_${index + 1}`,
+        `${site.path}/branch_${sub.index + 1}`,
         site.path,
         new Map(scope),
         privateNames,
@@ -391,7 +401,7 @@ class Walker {
         if (sub.result !== null && output !== null) eachOutputs.push([sub.result, output]);
     }
     const concept = pipe.output?.concept ?? null;
-    const name = pipe.combinedOutput ?? resultName ?? defaultName(concept);
+    const name = resultName ?? defaultName(concept);
     const combined = this.mint(`${site.path}:${name}`, name, concept, site.path, "combined-value");
     for (const { output } of results)
       if (output !== null)
@@ -412,7 +422,13 @@ class Walker {
     const eachOutputs: [string, string][] = [];
     if (pipe.aliasFromExpression !== null) {
       const alias = pipe.aliasFromExpression;
-      const address = this.mint(`${site.path}:${alias}`, alias, "native.Text", site.path, "alias");
+      const address = this.mint(
+        `${site.path}:alias:${alias}`,
+        alias,
+        "native.Text",
+        site.path,
+        "alias",
+      );
       const routed = namesRoutedOn(pipe);
       for (const read of site.reads) {
         if (routed.has(read.name))
@@ -533,7 +549,7 @@ class Walker {
     const branchScope: Scope = new Map(scope);
     let item: string | null = null;
     if (itemName !== null && list !== null) {
-      item = this.mint(`${site.path}:${itemName}`, itemName, itemConcept, null, "batch-item");
+      item = this.mint(`${site.path}:item:${itemName}`, itemName, itemConcept, null, "batch-item");
       branchScope.set(itemName, { address: item });
       this.links.push({ kind: "batch_item", from: list, to: item });
     }
@@ -564,15 +580,55 @@ class Walker {
   }
 }
 
-/** The pipe the walk starts from: the one named, else the bundles' `main_pipe`, else the first pipe no other pipe runs. */
+/**
+ * The pipe a main pipe's name names. A domain-qualified name is read as written. A bare code is
+ * the pipe of that code in the domain whose bundle declares it as its `main_pipe`, else in the
+ * one domain holding a pipe of that code; with several such domains it is ambiguous.
+ */
+function resolveMainPipe(
+  decls: MethodDecls,
+  name: string,
+  diagnostics: ReadingsDiagnostic[],
+  severity: ReadingsDiagnostic["severity"],
+): PipeDecl | null {
+  const notFound = (): null => {
+    diagnostics.push({
+      severity,
+      code: "unresolved-pipe-ref",
+      message: `the main pipe "${name}" cannot be found`,
+    });
+    return null;
+  };
+  if (name.includes("->")) return notFound();
+  const dot = name.lastIndexOf(".");
+  if (dot !== -1)
+    return decls.domains.get(name.slice(0, dot))?.pipes.get(name.slice(dot + 1)) ?? notFound();
+  for (const declaration of decls.mainPipeDeclarations) {
+    if (declaration.ref !== name) continue;
+    const pipe = decls.domains.get(declaration.domain)?.pipes.get(name);
+    if (pipe !== undefined) return pipe;
+  }
+  const holders = [...decls.domains.values()].flatMap((domain) => {
+    const pipe = domain.pipes.get(name);
+    return pipe === undefined ? [] : [pipe];
+  });
+  if (holders.length === 1) return holders[0];
+  if (holders.length === 0) return notFound();
+  diagnostics.push({
+    severity: "error",
+    code: "ambiguous-main-pipe",
+    message: `the main pipe "${name}" names a pipe in several domains (${holders.map((pipe) => pipe.domain).join(", ")}); name it with its domain`,
+  });
+  return null;
+}
+
+/** The pipe the walk starts from: the one named, else the bundles' `main_pipe`, else none. */
 function entryPipe(
   decls: MethodDecls,
-  walker: Walker,
   named: string | undefined,
   diagnostics: ReadingsDiagnostic[],
 ): PipeDecl | null {
-  const fallbackDomain = decls.mainPipe?.domain ?? decls.firstDomain;
-  if (fallbackDomain === null) {
+  if (decls.firstDomain === null) {
     diagnostics.push({
       severity: "error",
       code: "no-entry-pipe",
@@ -580,36 +636,15 @@ function entryPipe(
     });
     return null;
   }
-  const lookup = (ref: string, domain: string) => {
-    const pipe = walker.resolve(ref, domain);
-    return pipe === "dependency" ? null : pipe;
-  };
-  if (named !== undefined) {
-    const pipe = lookup(named, fallbackDomain);
-    if (pipe === null)
-      diagnostics.push({
-        severity: "error",
-        code: "unresolved-pipe-ref",
-        message: `the main pipe "${named}" cannot be found`,
-      });
-    return pipe;
-  }
-  if (decls.mainPipe !== null) {
-    const pipe = lookup(decls.mainPipe.ref, decls.mainPipe.domain);
-    if (pipe !== null) return pipe;
-    diagnostics.push({
-      severity: "warning",
-      code: "unresolved-pipe-ref",
-      message: `main_pipe "${decls.mainPipe.ref}" cannot be found`,
-    });
-  } else {
-    diagnostics.push({
-      severity: "warning",
-      code: "missing-main-pipe",
-      message:
-        "no bundle declares main_pipe; every pipe reads as the main pipe of a method of its own",
-    });
-  }
+  if (named !== undefined) return resolveMainPipe(decls, named, diagnostics, "error");
+  if (decls.mainPipe !== null)
+    return resolveMainPipe(decls, decls.mainPipe.ref, diagnostics, "warning");
+  diagnostics.push({
+    severity: "warning",
+    code: "missing-main-pipe",
+    message:
+      "no bundle declares main_pipe; every pipe reads as the main pipe of a method of its own",
+  });
   return null;
 }
 
@@ -639,8 +674,7 @@ export function walkMethod(
   mainPipe: string | undefined,
   diagnostics: ReadingsDiagnostic[],
 ): MethodWalk {
-  const walker = new Walker(decls, concepts, diagnostics);
-  const entry = entryPipe(decls, walker, mainPipe, diagnostics);
+  const entry = entryPipe(decls, mainPipe, diagnostics);
   if (entry === null)
     return { mainPipe: null, root: null, sites: new Map(), values: new Map(), links: [] };
   return walkFrom(decls, concepts, entry, diagnostics);

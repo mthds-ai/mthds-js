@@ -77,6 +77,8 @@ export interface SlotDecl {
 
 /** A pipe step or a parallel branch. */
 export interface SubPipeDecl {
+  /** Its position as written, from 0, which numbers its site even when an entry before it is dropped. */
+  index: number;
   pipe: string;
   result: string | null;
   /** The list a step written with `batch_over` runs over, and the name each item takes. */
@@ -85,7 +87,7 @@ export interface SubPipeDecl {
 
 export type SequenceStepDecl =
   | ({ kind: "pipe" } & SubPipeDecl)
-  | { kind: "binding"; from: string; result: string };
+  | { kind: "binding"; index: number; from: string; result: string };
 
 export interface PipeDecl {
   domain: string;
@@ -98,7 +100,6 @@ export interface PipeDecl {
   hints: Readonly<Record<string, string>>;
   steps: SequenceStepDecl[];
   branches: SubPipeDecl[];
-  combinedOutput: string | null;
   addEachOutput: boolean;
   /** A condition's outcomes in the order written, each with the pipe it runs. */
   outcomes: [string, string][];
@@ -124,9 +125,9 @@ export interface MethodDecls {
   firstDomain: string | null;
   /** The first `main_pipe` a bundle declares, with that bundle's domain. */
   mainPipe: { ref: string; domain: string } | null;
+  /** Every `main_pipe` a bundle declares, with that bundle's domain, in bundle order. */
+  mainPipeDeclarations: { ref: string; domain: string }[];
 }
-
-const UNKNOWN_DOMAIN = "_unknown";
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -146,21 +147,28 @@ export function readHints(raw: unknown): Record<string, string> {
   return hints;
 }
 
-const CONCEPT_REF = /^(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\])?([?!])?$/;
+const CONCEPT_REF =
+  /^(?:([a-z][a-z0-9_]*)->)?(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\])?([?!])?$/;
 
 interface ConceptRefParts {
+  /** The package alias of a package-qualified ref, `alias->domain.Code`. */
+  alias: string | null;
   domain: string | null;
   code: string;
   multiplicity: number | true | null;
 }
 
-/** A concept ref, `Code` or `domain.Code`, with an optional `[]`/`[N]` and an optional `?`/`!`. */
+/**
+ * A concept ref, `Code`, `domain.Code` or `alias->domain.Code`, with an optional `[]`/`[N]` and
+ * an optional `?`/`!`.
+ */
 export function parseConceptRef(raw: unknown): ConceptRefParts | null {
   if (typeof raw !== "string") return null;
   const match = CONCEPT_REF.exec(raw.trim());
   if (!match) return null;
-  const [, domain, code, multiplicity] = match;
+  const [, alias, domain, code, multiplicity] = match;
   return {
+    alias: alias ?? null,
     domain: domain ?? null,
     code,
     multiplicity:
@@ -172,12 +180,19 @@ export function parseConceptRef(raw: unknown): ConceptRefParts | null {
   };
 }
 
-/** A concept ref resolved in a bundle: a bare code names a concept it declares, else a native, else one of its domain. */
+/**
+ * A concept ref resolved in a bundle: a package-qualified ref is kept as written, naming a
+ * dependency's concept, which the readings cannot see into; a bare code names a concept the
+ * bundle declares, else a native, else one of its domain.
+ */
 function resolveConcept(
   parts: ConceptRefParts,
   domain: string,
   declared: ReadonlySet<string>,
 ): string {
+  if (parts.alias !== null) {
+    return `${parts.alias}->${parts.domain === null ? "" : `${parts.domain}.`}${parts.code}`;
+  }
   if (parts.domain !== null) return `${parts.domain}.${parts.code}`;
   if (!declared.has(parts.code) && isNativeCode(parts.code))
     return `${NATIVE_DOMAIN}.${parts.code}`;
@@ -278,12 +293,26 @@ function readConcepts(
   return concepts;
 }
 
-function readSubPipe(raw: Record<string, unknown>): SubPipeDecl | null {
+function readSubPipe(
+  raw: Record<string, unknown>,
+  index: number,
+  path: string,
+  diagnostics: ReadingsDiagnostic[],
+): SubPipeDecl | null {
   const pipe = str(raw.pipe);
   if (pipe === null) return null;
   const over = str(raw.batch_over);
   const as = str(raw.batch_as);
+  if ((over === null) !== (as === null)) {
+    diagnostics.push({
+      severity: "warning",
+      code: "invalid-batch-step",
+      message: `${path} states ${over === null ? "batch_as without batch_over" : "batch_over without batch_as"}; it is read as a step that does not batch`,
+      path,
+    });
+  }
   return {
+    index,
     pipe,
     result: str(raw.result),
     batch: over !== null && as !== null ? { over, as } : null,
@@ -299,11 +328,25 @@ const PLAIN_NAME = /^[a-z][a-z0-9_]*$/;
  * A sequence's steps as written, each taking one step number: a step with `from` is a binding
  * step, and any other a pipe step, one batching over a dotted path included.
  */
-function readSteps(raw: unknown): SequenceStepDecl[] {
+function readSteps(
+  raw: unknown,
+  pipePath: string,
+  diagnostics: ReadingsDiagnostic[],
+): SequenceStepDecl[] {
   if (!Array.isArray(raw)) return [];
   const steps: SequenceStepDecl[] = [];
-  for (const entry of raw) {
-    if (!isPlainObject(entry)) continue;
+  const dropped = (index: number, why: string) =>
+    diagnostics.push({
+      severity: "warning",
+      code: "invalid-step",
+      message: `${pipePath}.steps[${index}] ${why}; it has no site, and the steps after it keep their numbers`,
+      path: `${pipePath}.steps[${index}]`,
+    });
+  for (const [index, entry] of raw.entries()) {
+    if (!isPlainObject(entry)) {
+      dropped(index, "is not a table");
+      continue;
+    }
     if (entry.from !== undefined) {
       // A binding step the runtime refuses binds nothing a later step could read: one carrying
       // `pipe` too, one without `result`, a `from` that is no path, a `result` that is no plain name.
@@ -316,15 +359,156 @@ function readSteps(raw: unknown): SequenceStepDecl[] {
         result !== null &&
         PLAIN_NAME.test(result)
       ) {
-        steps.push({ kind: "binding", from, result });
+        steps.push({ kind: "binding", index, from, result });
+      } else {
+        dropped(index, "is a binding step that is not valid");
       }
       continue;
     }
     // A step batching over a dotted path is one step, which reads the value at the path's root.
-    const step = readSubPipe(entry);
+    const step = readSubPipe(entry, index, `${pipePath}.steps[${index}]`, diagnostics);
     if (step !== null) steps.push({ kind: "pipe", ...step });
+    else dropped(index, "names no pipe");
   }
   return steps;
+}
+
+/** A parallel's branches, each keeping its written position; a branch that cannot be read is reported and dropped. */
+function readBranches(
+  raw: unknown,
+  pipePath: string,
+  diagnostics: ReadingsDiagnostic[],
+): SubPipeDecl[] {
+  if (!Array.isArray(raw)) return [];
+  const branches: SubPipeDecl[] = [];
+  for (const [index, entry] of raw.entries()) {
+    const path = `${pipePath}.branches[${index}]`;
+    // A parallel's branch is always a pipe step: a binding step is refused there.
+    const branch =
+      isPlainObject(entry) && entry.from === undefined
+        ? readSubPipe(entry, index, path, diagnostics)
+        : null;
+    if (branch !== null) branches.push(branch);
+    else
+      diagnostics.push({
+        severity: "warning",
+        code: "invalid-step",
+        message: `${path} is not a pipe step; it has no site, and the branches after it keep their numbers`,
+        path,
+      });
+  }
+  return branches;
+}
+
+/** A key a JavaScript object orders before every other, whatever order the TOML wrote it in. */
+const INDEX_LIKE = /^(?:0|[1-9][0-9]{0,9})$/;
+
+/**
+ * A condition's outcome keys in the order its bundle writes them. A parsed table keeps the
+ * written order except for keys that read as array indices, which a JavaScript object puts
+ * first in numeric order; when there is one, the order is read back off the bundle's text, from
+ * the inline `outcomes` table of `[pipe.<code>]` or from a `[pipe.<code>.outcomes]` section.
+ */
+function outcomeKeysInOrder(keys: string[], code: string, source: string): string[] {
+  if (!keys.some((key) => INDEX_LIKE.test(key) && Number(key) < 2 ** 32 - 1)) return keys;
+  const written = writtenOutcomeKeys(source, code).filter((key) => keys.includes(key));
+  const ordered = [...new Set(written)];
+  return [...ordered, ...keys.filter((key) => !ordered.includes(key))];
+}
+
+const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+/** The lines of a TOML table section, from its header to the next header. */
+function sectionBody(source: string, header: RegExp): string | null {
+  const lines = source.split(/\r?\n/);
+  const start = lines.findIndex((line) => header.test(line));
+  if (start === -1) return null;
+  const end = lines.findIndex((line, index) => index > start && /^\s*\[/.test(line));
+  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
+}
+
+function writtenOutcomeKeys(source: string, code: string): string[] {
+  const name = `(?:${escapeRegExp(code)}|"${escapeRegExp(code)}")`;
+  const section = sectionBody(
+    source,
+    new RegExp(`^\\s*\\[\\s*pipe\\s*\\.\\s*${name}\\s*\\.\\s*outcomes\\s*\\]`),
+  );
+  if (section !== null) return tableKeys(section, false);
+  const pipeSection = sectionBody(source, new RegExp(`^\\s*\\[\\s*pipe\\s*\\.\\s*${name}\\s*\\]`));
+  if (pipeSection === null) return [];
+  const inline = /^\s*outcomes\s*=\s*\{/m.exec(pipeSection);
+  return inline === null ? [] : tableKeys(pipeSection.slice(inline.index + inline[0].length), true);
+}
+
+/**
+ * The keys of a TOML table's body in written order: the keys of a section's lines, or of an
+ * inline table's entries (its opening brace already read), strings and comments skipped.
+ */
+function tableKeys(body: string, inline: boolean): string[] {
+  const keys: string[] = [];
+  let depth = 0;
+  let expectKey = true;
+  let i = 0;
+  const readString = (quote: string): string => {
+    let value = "";
+    i += 1;
+    while (i < body.length && body[i] !== quote) {
+      if (quote === '"' && body[i] === "\\" && i + 1 < body.length) {
+        value += body[i] + body[i + 1];
+        i += 2;
+        continue;
+      }
+      value += body[i];
+      i += 1;
+    }
+    i += 1;
+    if (quote !== '"') return value;
+    try {
+      return JSON.parse(`"${value}"`) as string;
+    } catch {
+      return value;
+    }
+  };
+  while (i < body.length) {
+    const char = body[i];
+    if (char === "#") {
+      while (i < body.length && body[i] !== "\n") i += 1;
+      continue;
+    }
+    if (char === "\n") {
+      if (!inline && depth === 0) expectKey = true;
+      i += 1;
+      continue;
+    }
+    if (/\s/.test(char)) {
+      i += 1;
+      continue;
+    }
+    if (expectKey && depth === 0) {
+      let key: string;
+      if (char === '"' || char === "'") key = readString(char);
+      else {
+        const bare = /^[A-Za-z0-9_-]+/.exec(body.slice(i));
+        if (bare === null) return keys;
+        key = bare[0];
+        i += key.length;
+      }
+      keys.push(key);
+      expectKey = false;
+      continue;
+    }
+    if (char === '"' || char === "'") {
+      readString(char);
+      continue;
+    }
+    if (char === "{" || char === "[") depth += 1;
+    else if (char === "}" || char === "]") {
+      if (depth === 0 && inline && char === "}") return keys;
+      depth -= 1;
+    } else if (char === "," && depth === 0 && inline) expectKey = true;
+    i += 1;
+  }
+  return keys;
 }
 
 /** The keys a pipe declared without an implementation may carry. */
@@ -344,6 +528,7 @@ function readPipe(
   domain: string,
   declared: ReadonlySet<string>,
   diagnostics: ReadingsDiagnostic[],
+  source: string,
 ): PipeDecl | null {
   let type = str(raw.type);
   if (type === null) {
@@ -374,7 +559,9 @@ function readPipe(
   }
   const outcomes: [string, string][] = [];
   if (isPlainObject(raw.outcomes)) {
-    for (const [key, value] of Object.entries(raw.outcomes)) {
+    const table = raw.outcomes;
+    for (const key of outcomeKeysInOrder(Object.keys(table), code, source)) {
+      const value = table[key];
       const target = isPlainObject(value) ? str(value.pipe) : str(value);
       if (target !== null) outcomes.push([key, target]);
     }
@@ -391,17 +578,9 @@ function readPipe(
     inputs,
     output: readSlot(raw.output, domain, declared),
     hints: readHints(raw.hints),
-    steps: type === "PipeSequence" ? readSteps(raw.steps) : [],
+    steps: type === "PipeSequence" ? readSteps(raw.steps, `pipe.${code}`, diagnostics) : [],
     branches:
-      type === "PipeParallel" && Array.isArray(raw.branches)
-        ? raw.branches.flatMap((entry) => {
-            // A parallel's branch is always a pipe step: a binding step, or a dotted `batch_over`, is refused there.
-            if (!isPlainObject(entry) || entry.from !== undefined) return [];
-            const branch = readSubPipe(entry);
-            return branch === null ? [] : [branch];
-          })
-        : [],
-    combinedOutput: str(raw.combined_output),
+      type === "PipeParallel" ? readBranches(raw.branches, `pipe.${code}`, diagnostics) : [],
     addEachOutput: raw.add_each_output === true,
     outcomes,
     defaultOutcome,
@@ -431,6 +610,7 @@ export function readMethodDecls(
   const domains = new Map<string, DomainDecls>();
   let firstDomain: string | null = null;
   let mainPipe: MethodDecls["mainPipe"] = null;
+  const mainPipeDeclarations: MethodDecls["mainPipeDeclarations"] = [];
   bundles.forEach((text, index) => {
     const name = bundleName(text, index);
     let root: Record<string, unknown>;
@@ -444,17 +624,30 @@ export function readMethodDecls(
       });
       return;
     }
-    const domain = str(root.domain) ?? UNKNOWN_DOMAIN;
-    if (str(root.domain) === null) {
+    const domain = str(root.domain);
+    if (domain === null) {
       diagnostics.push({
         severity: "warning",
         code: "missing-domain",
-        message: `${name} declares no domain`,
+        message: `${name} declares no domain; it is skipped`,
       });
+      return;
+    }
+    if (root.pipe !== undefined && !isPlainObject(root.pipe)) {
+      diagnostics.push({
+        severity: "warning",
+        code: "invalid-bundle-shape",
+        message: `${name}: the pipe section is not a table; it is skipped`,
+        path: "pipe",
+      });
+      return;
     }
     firstDomain ??= domain;
     const declaredPipe = str(root.main_pipe);
-    if (mainPipe === null && declaredPipe !== null) mainPipe = { ref: declaredPipe, domain };
+    if (declaredPipe !== null) {
+      mainPipeDeclarations.push({ ref: declaredPipe, domain });
+      mainPipe ??= { ref: declaredPipe, domain };
+    }
     const decls = domains.get(domain) ?? { domain, concepts: new Map(), pipes: new Map() };
     domains.set(domain, decls);
     const concepts = readConcepts(root.concept, domain, diagnostics);
@@ -471,18 +664,10 @@ export function readMethodDecls(
         decls.concepts.set(code, concept);
       }
     }
-    if (root.pipe !== undefined && !isPlainObject(root.pipe)) {
-      diagnostics.push({
-        severity: "warning",
-        code: "invalid-bundle-shape",
-        message: `${name}: the pipe section is not a table`,
-        path: "pipe",
-      });
-      return;
-    }
+    const source = typeof text === "string" ? text : text.content;
     for (const [code, entry] of Object.entries(root.pipe ?? {})) {
       if (!isPlainObject(entry)) continue;
-      const pipe = readPipe(code, entry, domain, declared, diagnostics);
+      const pipe = readPipe(code, entry, domain, declared, diagnostics, source);
       if (pipe === null) continue;
       const existing = decls.pipes.get(code);
       if (existing === undefined) {
@@ -499,5 +684,5 @@ export function readMethodDecls(
       }
     }
   });
-  return { domains, firstDomain, mainPipe };
+  return { domains, firstDomain, mainPipe, mainPipeDeclarations };
 }

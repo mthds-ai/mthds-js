@@ -574,7 +574,7 @@ prompt = "@flag"
   });
 
   it("derives the batch item's concept from the dotted path", () => {
-    expect(readings.values["t.main/step_2:item"]).toMatchObject({
+    expect(readings.values["t.main/step_2:item:item"]).toMatchObject({
       concept: "t.Item",
       kind: "batch-item",
       makers: [],
@@ -586,7 +586,7 @@ prompt = "@flag"
       makers: ["t.main/step_2"],
       standing: { value: "working", source: { from: "derived", rule: "standing.taken" } },
     });
-    expect(readings.values["t.main/step_2:item"].standing.source).toEqual({
+    expect(readings.values["t.main/step_2:item:item"].standing.source).toEqual({
       from: "derived",
       rule: "standing.taken",
     });
@@ -873,7 +873,6 @@ type = "PipeParallel"
 description = "Both"
 inputs = { topic = "Text" }
 output = "Text"
-combined_output = "pair"
 branches = [{ pipe = "write", result = "draft" }]
 [pipe.write]
 type = "PipeLLM"
@@ -1058,15 +1057,18 @@ inputs = { kind = "Text", lang = "Number" }
 output = "Text"
 prompt = "@kind $lang"
 `);
-    expect(readings.values["t.main/step_1:kind"]).toMatchObject({
+    expect(readings.values["t.main/step_1:alias:kind"]).toMatchObject({
       concept: "native.Text",
       kind: "alias",
       makers: ["t.main/step_1"],
       onThread: true,
       standing: { value: "working", source: { from: "derived", rule: "standing.other" } },
     });
-    expect(readings.sites["t.main/step_1/outcome_bug"].reads).toEqual(["t.main/step_1:kind"]);
-    expect(readings.sites["t.main/step_2"].reads).toEqual(["t.main/step_1:kind", "input:lang"]);
+    expect(readings.sites["t.main/step_1/outcome_bug"].reads).toEqual(["t.main/step_1:alias:kind"]);
+    expect(readings.sites["t.main/step_2"].reads).toEqual([
+      "t.main/step_1:alias:kind",
+      "input:lang",
+    ]);
     expect(readings.sites["t.main/step_2"].onThread).toBe(true);
   });
 });
@@ -1246,7 +1248,7 @@ prompt = "@photo"
 `);
     expect(readings.sites["t.main/step_1"].reads).toEqual(["input:photos"]);
     expect(readings.sites["t.main/step_1"].onThread).toBe(true);
-    expect(readings.sites["t.main/step_1/item"].reads).toEqual(["t.main/step_1:photo"]);
+    expect(readings.sites["t.main/step_1/item"].reads).toEqual(["t.main/step_1:item:photo"]);
   });
 
   it("counts a plain batch site as no reader for read-alike: its items count through the sites that read them", () => {

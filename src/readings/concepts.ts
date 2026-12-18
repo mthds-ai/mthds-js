@@ -3,6 +3,7 @@
  * effective hints, whether its values are files, and the concept a binding step's path derives.
  */
 
+import { intentWordAppliesTo, type IntentSiteClass } from "../protocol/intent_hints.js";
 import { NATIVE_DOMAIN, type ConceptDecl, type FieldDecl, type MethodDecls } from "./bundles.js";
 
 const native = (code: string) => `${NATIVE_DOMAIN}.${code}`;
@@ -26,64 +27,100 @@ const listField = (name: string, ref: string): FieldDecl => ({
 });
 
 /** The pinned definitions of the natives a binding walk can enter (`docs/spec/native-concepts.md`). */
-const NATIVE_FIELDS: Readonly<Record<string, readonly FieldDecl[]>> = {
-  Image: [
-    ...["url", "public_url", "source_prompt", "source_negative_prompt", "caption", "mime_type"].map(
-      (n) => field(n),
-    ),
-    field("width", "integer"),
-    field("height", "integer"),
-    field("filename"),
+const NATIVE_FIELDS: ReadonlyMap<string, readonly FieldDecl[]> = new Map([
+  [
+    "Text",
+    [field("text"), field("url"), field("size", "integer"), field("mime_type"), field("preview")],
   ],
-  Document: ["url", "public_url", "mime_type", "filename", "title", "snippet"].map((n) => field(n)),
-  Audio: [
-    ...["url", "public_url", "mime_type", "filename", "title"].map((n) => field(n)),
-    field("duration_seconds", "number"),
-    field("source_text"),
+  [
+    "Image",
+    [
+      ...[
+        "url",
+        "public_url",
+        "source_prompt",
+        "source_negative_prompt",
+        "caption",
+        "mime_type",
+      ].map((n) => field(n)),
+      field("width", "integer"),
+      field("height", "integer"),
+      field("filename"),
+    ],
   ],
-  Transcript: [
-    field("text"),
-    listField("segments", "TranscriptSegment"),
-    field("language"),
-    field("duration_seconds", "number"),
+  [
+    "Document",
+    ["url", "public_url", "mime_type", "filename", "title", "snippet"].map((n) => field(n)),
   ],
-  TranscriptSegment: [
-    field("text"),
-    field("speaker"),
-    field("start_seconds", "number"),
-    field("end_seconds", "number"),
+  [
+    "Audio",
+    [
+      ...["url", "public_url", "mime_type", "filename", "title"].map((n) => field(n)),
+      field("duration_seconds", "number"),
+      field("source_text"),
+    ],
   ],
-  Html: [field("inner_html"), field("css_class")],
-  TextAndImages: [conceptField("text", "Text"), listField("images", "Image"), field("raw_html")],
-  YesNo: [field("yes_no", "boolean"), field("probability", "number")],
-  Choice: [field("choice"), field("confidence", "number"), field("probabilities", "dict")],
-  Rating: [
-    field("level", "integer"),
-    field("confidence", "number"),
-    field("probabilities", "dict"),
-    field("position", "number"),
+  [
+    "Transcript",
+    [
+      field("text"),
+      listField("segments", "TranscriptSegment"),
+      field("language"),
+      field("duration_seconds", "number"),
+    ],
   ],
-  Date: [field("date", "date"), field("time", "time")],
-  Page: [conceptField("text_and_images", "TextAndImages"), conceptField("page_view", "Image")],
-  SearchResult: [field("answer"), listField("sources", "Document")],
-};
-
-type SiteClass = "text" | "number" | "image" | "document";
-
-/** The classes of site each intent word applies to; a word outside the vocabulary no rule reads. */
-const INTENT_APPLIES: Readonly<Record<string, readonly SiteClass[]>> = {
-  prose: ["text"],
-  label: ["text"],
-  code: ["text"],
-  identifier: ["text"],
-  question: ["text"],
-  rating: ["number"],
-  quantity: ["number"],
-  photo: ["image"],
-  screenshot: ["image"],
-  scan: ["image", "document"],
-  webpage: ["document"],
-};
+  [
+    "TranscriptSegment",
+    [
+      field("text"),
+      field("speaker"),
+      field("start_seconds", "number"),
+      field("end_seconds", "number"),
+    ],
+  ],
+  [
+    "Html",
+    [
+      field("inner_html"),
+      field("css_class"),
+      field("url"),
+      field("size", "integer"),
+      field("mime_type"),
+      field("preview"),
+    ],
+  ],
+  [
+    "TextAndImages",
+    [conceptField("text", "Text"), listField("images", "Image"), field("raw_html")],
+  ],
+  ["Number", [field("number", "number")]],
+  ["YesNo", [field("yes_no", "boolean"), field("probability", "number")]],
+  ["Choice", [field("choice"), field("confidence", "number"), field("probabilities", "dict")]],
+  [
+    "Rating",
+    [
+      field("level", "integer"),
+      field("label"),
+      field("confidence", "number"),
+      field("probabilities", "dict"),
+      field("position", "number"),
+    ],
+  ],
+  ["Date", [field("date", "date"), field("time", "time")]],
+  ["Time", [field("time", "time")]],
+  ["Page", [conceptField("text_and_images", "TextAndImages"), conceptField("page_view", "Image")]],
+  [
+    "JSON",
+    [
+      field("json_obj", "dict"),
+      field("url"),
+      field("size", "integer"),
+      field("mime_type"),
+      field("preview"),
+    ],
+  ],
+  ["SearchResult", [field("answer"), listField("sources", "Document")]],
+]);
 
 /** The natives whose pinned definition holds a single value: a binding walk never enters one. */
 const SINGLE_VALUE_NATIVES = ["Text", "Number", "Time", "JSON"];
@@ -92,16 +129,16 @@ const SINGLE_VALUE_NATIVES = ["Text", "Number", "Time", "JSON"];
 const FILE_NATIVES = ["Image", "Document", "Audio"];
 
 /** The native concept a plain field of each type holds. */
-const LEAF_OF_TYPE: Readonly<Record<string, string>> = {
-  text: "Text",
-  number: "Number",
-  integer: "Number",
-  boolean: "YesNo",
-  date: "Date",
-  datetime: "Date",
-  time: "Time",
-  dict: "JSON",
-};
+const LEAF_OF_TYPE: ReadonlyMap<string, string> = new Map([
+  ["text", "Text"],
+  ["number", "Number"],
+  ["integer", "Number"],
+  ["boolean", "YesNo"],
+  ["date", "Date"],
+  ["datetime", "Date"],
+  ["time", "Time"],
+  ["dict", "JSON"],
+]);
 
 export class ConceptKnowledge {
   constructor(private readonly decls: MethodDecls) {}
@@ -157,7 +194,7 @@ export class ConceptKnowledge {
   fields(ref: string | null): readonly FieldDecl[] {
     for (const link of this.chain(ref)) {
       if (link.startsWith(`${NATIVE_DOMAIN}.`))
-        return NATIVE_FIELDS[link.slice(NATIVE_DOMAIN.length + 1)] ?? [];
+        return NATIVE_FIELDS.get(link.slice(NATIVE_DOMAIN.length + 1)) ?? [];
       const structure = this.declared(link)?.structure;
       if (structure) return structure;
     }
@@ -223,8 +260,8 @@ export class ConceptKnowledge {
   }
 
   /** The classes of site a concept is: text-, number-, image- or document-valued. */
-  conceptClasses(ref: string | null): Set<SiteClass> {
-    const classes = new Set<SiteClass>();
+  conceptClasses(ref: string | null): Set<IntentSiteClass> {
+    const classes = new Set<IntentSiteClass>();
     if (ref === null) return classes;
     const chain = this.chain(ref);
     if (chain.some((link) => link === native("Text") || this.descriptionOnly(link)))
@@ -236,7 +273,7 @@ export class ConceptKnowledge {
   }
 
   /** The classes of a field; for a list field, with `asItem`, those of its item as if it stood alone. */
-  private fieldClasses(fieldDecl: FieldDecl, asItem: boolean): Set<SiteClass> {
+  private fieldClasses(fieldDecl: FieldDecl, asItem: boolean): Set<IntentSiteClass> {
     const type =
       fieldDecl.type === "list" && asItem ? (fieldDecl.itemType ?? "text") : fieldDecl.type;
     if (type === "text") return new Set(["text"]);
@@ -245,9 +282,8 @@ export class ConceptKnowledge {
     return new Set();
   }
 
-  private intentApplies(word: string, classes: Set<SiteClass>): boolean {
-    const applies = INTENT_APPLIES[word];
-    return applies === undefined || applies.some((siteClass) => classes.has(siteClass));
+  private intentApplies(word: string, classes: Set<IntentSiteClass>): boolean {
+    return [...classes].some((siteClass) => intentWordAppliesTo(word, siteClass));
   }
 
   /** Whether a `part` applies to a field, judged against the field itself, never a list field's item. */
@@ -297,13 +333,15 @@ export class ConceptKnowledge {
         current = found.conceptRef;
         continue;
       }
+      // A list field that states no `item_type` holds nothing the walk can name.
+      if (found.type === "list" && found.itemType === null) return null;
       const type =
         found.type === "list"
-          ? (found.itemType ?? "text")
+          ? (found.itemType as string)
           : found.hasChoices
             ? "text"
             : (found.type ?? "text");
-      const leafCode = LEAF_OF_TYPE[type];
+      const leafCode = LEAF_OF_TYPE.get(type);
       if (leafCode === undefined) return null;
       current = native(leafCode);
       leaf = true;

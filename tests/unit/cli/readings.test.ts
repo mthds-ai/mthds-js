@@ -58,7 +58,7 @@ describe("mthds readings", () => {
   });
 
   it("reads every bundle of a method directory, from the main pipe its manifest names", async () => {
-    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "t.b"\n');
+    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "b"\n');
     writeFileSync(join(workspace, "a.mthds"), PIPES);
     writeFileSync(join(workspace, "b.mthds"), MORE_PIPES);
     await printReadings(workspace, {});
@@ -67,9 +67,22 @@ describe("mthds readings", () => {
     expect(Object.keys(readings.pipes).sort()).toEqual(["t.a", "t.b"]);
   });
 
+  it("finds a bare main pipe the manifest names in another bundle's domain", async () => {
+    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "entry"\n');
+    writeFileSync(join(workspace, "a.mthds"), PIPES);
+    writeFileSync(
+      join(workspace, "b.mthds"),
+      'domain = "other"\n[pipe.entry]\ntype = "PipeLLM"\ndescription = "E"\ninputs = { doc = "Document" }\noutput = "Text"\nprompt = "@doc"\n',
+    );
+    await printReadings(workspace, {});
+    const readings = JSON.parse(written) as MethodReadings;
+    expect(readings.mainPipe).toBe("other.entry");
+    expect(readings.diagnostics).toEqual([]);
+  });
+
   it("reads from the main pipe the caller names", async () => {
     writeFileSync(join(workspace, "a.mthds"), PIPES + MORE_PIPES.replace('domain = "t"', ""));
-    await printReadings(join(workspace, "a.mthds"), { mainPipe: "t.b" });
+    await printReadings(join(workspace, "a.mthds"), { mainPipe: "b" });
     expect((JSON.parse(written) as MethodReadings).mainPipe).toBe("t.b");
   });
 });

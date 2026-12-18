@@ -22,12 +22,16 @@ The main pipe is the one named, else the `main_pipe` the bundles declare. With n
 | Code | What it reports |
 |---|---|
 | `toml-parse-error` | A bundle that is not TOML, which is skipped |
-| `invalid-bundle-shape`, `missing-domain` | A bundle whose shape is not a bundle's, or that names no domain, which is skipped |
+| `invalid-bundle-shape`, `missing-domain` | A bundle whose pipe section is not a table, or that names no domain, which is skipped whole: none of its concepts, pipes or `main_pipe` is read |
 | `invalid-concept-entry`, `invalid-concept-ref` | A concept or a concept reference that cannot be read, which reads as no concept |
 | `unknown-pipe-type` | A pipe that states no type and is no contract-only signature, which is skipped |
 | `duplicate-concept`, `duplicate-pipe` | A second declaration of one code, the first being kept |
+| `invalid-step` | A sequence's step or a parallel's branch that cannot be read, which has no site; the steps or branches after it keep the numbers their written positions give them |
+| `invalid-batch-step` | A step or a branch stating only one of `batch_over` and `batch_as`, read as a step that does not batch |
 | `missing-main-pipe`, `no-entry-pipe` | No main pipe to read from |
+| `ambiguous-main-pipe` | A bare main pipe code that no bundle declares as its `main_pipe` and that several domains hold a pipe of |
 | `unresolved-pipe-ref` | A pipe reference that names no pipe, which has no site |
+| `unresolved-dependency` | A pipe of a dependency (`alias->domain.code`), which is not read: its site reads nothing and makes a value of no known concept |
 | `cyclic-pipe-ref` | A pipe that already runs at a site above, whose tree ends there |
 | `binding-path-unresolved` | A binding path the declared structures cannot walk, whose result has no concept |
 
@@ -52,7 +56,19 @@ A site is one place in the tree of pipes the main pipe runs, and its path names 
 
 ### Value addresses
 
-A method input is addressed `input:<name>`, and any other value `<site path>:<name>`, the path being that of the site that makes it: an operator's output, a binding step's result, the list a batch gathers and the value a parallel combines. A batch item is addressed at its batch site under its item name, and a condition's alias at the condition's site. The list a dotted `batch_over` binds is addressed at its batch site under its private name, `_bound_` followed by the path with its dots made underscores, such as `_bound_report_items`, then `_2`, `_3` and so on when an earlier step of the same sequence took that name (`privateBindingName`). The output of a condition whose outcome groups run different pipes is one value, addressed at the condition's site. A value's `kind` says which of these it is: `method-input`, `output`, `binding-result`, `bound-list`, `batch-item`, `gathered-list`, `combined-value` or `alias`.
+Every value has one address, built from the site path of the site that makes or holds it:
+
+| Value | Address |
+|---|---|
+| A method input | `input:<name>` |
+| An operator's output, a binding step's result | `<site path>:<name>`, the name being the step's `result`, else the output concept's code in snake case |
+| The list a batch gathers, the value a parallel combines | `<batch or parallel site path>:<name>` |
+| The output of a condition whose outcome groups run different pipes | `<condition site path>:<name>`, one value whichever group runs |
+| A batch item | `<batch site path>:item:<item name>` |
+| A condition's alias | `<condition site path>:alias:<alias name>` |
+| The list a dotted `batch_over` binds | `<batch site path>:<private name>` |
+
+A stored name never holds a `:`, so the `item:` and `alias:` forms cannot meet a name a step stores, even when a batch's item and its gathered list, or a condition's alias and its result, share one name. The private name is `_bound_` followed by the path with its dots made underscores, such as `_bound_report_items`, then `_2`, `_3` and so on when an earlier step of the same sequence took that name (`privateBindingName`); no name an author writes starts with `_`. A value's `kind` says which of these it is: `method-input`, `output`, `binding-result`, `bound-list`, `batch-item`, `gathered-list`, `combined-value` or `alias`.
 
 ## The rules
 
@@ -74,6 +90,9 @@ A word a hint states overrides the derived reading only when it is in its key's 
 - **A field written with `choices` and no `type`** is an enumeration field, of no value class: `verdict` applies to it, while `title`, `summary`, `metric` and every `intent` word do not.
 - **An input's role is stated** when its slot states one or its concept declares one along its refinement chain, the slot's own winning; the source then names the pipe or the concept.
 - **Inputs read alike** are file-valued inputs only: two text inputs read by one step keep the roles their positions give them.
+- **A package-qualified concept** (`alias->domain.Concept`) names a dependency's concept, which is not read: it is kept as written and reads as a concept the method knows nothing of, so a slot typed by it keeps its stated role.
+- **A bare main pipe code**, as a manifest writes it, names the pipe of that code in the domain whose bundle declares it as its `main_pipe`, else in the one domain holding a pipe of that code.
+- **A parallel** combines its branches into the `output` it declares, under the step's `result`.
 - **A batch written on a step or a branch** reads the list it batches over, and its `item` site reads the batch items. For the read-alike rule, though, a batch site over a plain `batch_over` reads nothing: the items count through the sites that read them.
 
 ## The command

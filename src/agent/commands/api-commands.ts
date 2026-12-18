@@ -217,7 +217,10 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
   inputsGroup
     .command("bundle")
     .argument("[target]", "Bundle file (.mthds) or directory")
-    .option("--pipe <ref>", "Qualified pipe ref (domain.pipe_code); defaults to the main_pipe")
+    .option(
+      "--pipe <ref>",
+      "Qualified pipe ref (domain.pipe_code); defaults to the bundle's main_pipe, or the method's entry pipe",
+    )
     .option("--content <mthds>", "Bundle content as a string")
     .option(LIBRARY_DIR_FLAGS, LIBRARY_DIR_HELP, collectLibraryDir, [] as string[])
     .addOption(inputsFormatOption())
@@ -252,7 +255,10 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
   inputsGroup
     .command("pipe")
     .argument("<target>", "Bundle file (.mthds) or pipe code")
-    .option("--pipe <ref>", "Qualified pipe ref (domain.pipe_code); defaults to the main_pipe")
+    .option(
+      "--pipe <ref>",
+      "Qualified pipe ref (domain.pipe_code); defaults to the bundle's main_pipe, or the method's entry pipe",
+    )
     .option(LIBRARY_DIR_FLAGS, LIBRARY_DIR_HELP, collectLibraryDir, [] as string[])
     .addOption(inputsFormatOption())
     .option("--explicit", EXPLICIT_OPTION_DESCRIPTION)
@@ -295,7 +301,10 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
       "<target>",
       "Published method address (github.com/owner/repo[/selector][@tag]) or catalog id (mt_…)",
     )
-    .option("--pipe <ref>", "Qualified pipe ref (domain.pipe_code); defaults to the main_pipe")
+    .option(
+      "--pipe <ref>",
+      "Qualified pipe ref (domain.pipe_code); defaults to the method's entry pipe",
+    )
     .addOption(inputsFormatOption())
     .option("--explicit", EXPLICIT_OPTION_DESCRIPTION)
     .description("Generate inputs for a published or stored method")
@@ -793,8 +802,9 @@ export function methodSelector(target: string): InputsSelector {
  * locally, and emit it.
  *
  * - **A refusal** is the runner's problem, relayed whole: a refused selection is coded
- *   by one of `PIPE_SELECTION_CODES` (an unknown `--pipe`, no entry pipe, several),
- *   whose parameters list the candidates.
+ *   by one of `PIPE_SELECTION_CODES` (an unknown or ambiguous `--pipe`, or none over a
+ *   method declaring no single pipe to start at), and a manifest's `main_pipe` that gives
+ *   no single pipe by a `method.*` code.
  * - **An invalid method** is a PRODUCED verdict, a 200 `is_valid: false`, and is the
  *   `method.invalid` problem holding its items, the same one `validate` writes.
  * - **A valid answer** is projected from `input_form[pipe_ref]`, the RESOLVED
@@ -952,7 +962,8 @@ async function resolveStartOptions(
   // the runner with its bundles. `--content` is a one-file tree of its own.
   const resolved = await resolveMethodOrError(runner, target, options.content, libraryDirs);
   // A named bundle runs its own `main_pipe`; a directory leaves the choice to the
-  // runner, which starts at the manifest's `main_pipe` or the tree's one `main_pipe`.
+  // runner, which starts at the manifest's `main_pipe`, or, in a method with no manifest,
+  // at the one `main_pipe` its bundles declare.
   const pipeCode = options.pipe ?? resolved.entryMainPipe;
   if (pipeCode === undefined && resolved.entry !== null) {
     agentError(

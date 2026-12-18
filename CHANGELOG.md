@@ -1,5 +1,12 @@
 # Changelog
 
+## [v0.48.1] - 2026-12-18
+
+### Fixed
+
+- **Documentation of the default pipe of `POST /v1/pipe-io`**: the types and docs of `pipeIo()` and `CLI.md` now state the rule the runner applies when no pipe is named: the manifest's `main_pipe`, in a domain exporting it, or, only in a method with no manifest, the one `main_pipe` its bundles declare. The `--pipe` help of `mthds-agent inputs` now gives the default as the bundle's `main_pipe` or the method's entry pipe. The docs also name the code of each refusal: a manifest's `main_pipe` that gives no single pipe is refused as `method.package_invalid`, `method.pipe_unresolved` or `method.ref_ambiguous`, which are outside `PIPE_SELECTION_CODES`.
+- **A manifest's `main_pipe` split between a signature and its definition**: when the one domain exporting the pipe holds its signature in one bundle and its definition in another, `defaultReadings`, `resolveManifestMainPipe` and `mthds readings` now give it as the main pipe, and the readings start from the definition, as a run does, where there was no main pipe and an `ambiguous-main-pipe` error. A manifest's `main_pipe` is now ambiguous only when several exporting domains define it: two definitions in one domain give one main pipe, the first being read with a `duplicate-pipe` warning.
+
 ## [v0.48.0] - 2026-12-18
 
 ### Added

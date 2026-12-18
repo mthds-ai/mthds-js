@@ -178,6 +178,12 @@ describe("the main pipe a manifest names", () => {
     `[package]\n${mainPipe}${exports}`;
   const ALPHA = '[exports.alpha]\npipes = ["summarize"]\n';
   const BETA = '[exports.beta]\npipes = ["summarize"]\n';
+  /** The pipe declared without an implementation, as a bundle of contracts declares it. */
+  const signature = (domain: string, input = "text") =>
+    `domain = "${domain}"\n[pipe.summarize]\ndescription = "x"\ninputs = { ${input} = "Text" }\noutput = "Text"\n`;
+  /** The pipe defined as a sequence of one step, the site of which tells this definition from a signature and from `summarize`. */
+  const sequence = (domain: string) =>
+    `domain = "${domain}"\n[pipe.summarize]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nsteps = [ { pipe = "write", result = "text" } ]\n[pipe.write]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "x @text"\n`;
 
   it("resolves a bare code through the one exporting domain that defines it", () => {
     expect(resolveManifestMainPipe(manifest(ALPHA), bundles)).toEqual({
@@ -220,8 +226,6 @@ describe("the main pipe a manifest names", () => {
       [manifest(""), "main-pipe-not-exported", [summarize("beta")]],
       // A qualified name is no pipe code an export lists.
       [manifest(ALPHA, 'main_pipe = "alpha.summarize"\n'), "main-pipe-not-exported", bundles],
-      // Two bundles of the exporting domain define it: ambiguous, as two entry candidates.
-      [manifest(ALPHA), "ambiguous-main-pipe", [summarize("alpha"), summarize("alpha")]],
       [manifest(ALPHA, "main_pipe = 3\n"), "invalid-manifest", bundles],
       ["[package\n", "invalid-manifest", bundles],
     ];
@@ -238,6 +242,57 @@ describe("the main pipe a manifest names", () => {
       expect(codes(readings), code).toContain(code);
       expect(codes(readings), code).not.toContain("missing-main-pipe");
     }
+  });
+
+  it("names each ambiguous domain once, however many of its bundles declare the pipe", () => {
+    const resolved = resolveManifestMainPipe(manifest(ALPHA + BETA), [
+      signature("alpha"),
+      ...bundles,
+    ]);
+    expect(resolved.mainPipe).toBeNull();
+    expect(resolved.diagnostics.map((d) => d.code)).toEqual(["ambiguous-main-pipe"]);
+    expect(resolved.diagnostics[0].message).toContain("(alpha.summarize, beta.summarize)");
+  });
+
+  it("takes a signature and its definition in one domain as one main pipe, read from the definition", () => {
+    for (const split of [
+      [signature("alpha"), sequence("alpha")],
+      [sequence("alpha"), signature("alpha")],
+      [signature("alpha"), sequence("alpha"), summarize("beta")],
+    ]) {
+      expect(resolveManifestMainPipe(manifest(ALPHA), split)).toEqual({
+        mainPipe: "alpha.summarize",
+        diagnostics: [],
+      });
+      const readings = defaultReadings({ bundles: split, manifest: manifest(ALPHA) });
+      expect(readings.mainPipe).toBe("alpha.summarize");
+      expect(readings.diagnostics).toEqual([]);
+      // Only the definition runs a step: a signature has its own site and none below it.
+      expect(Object.keys(readings.sites)).toEqual(["alpha.summarize", "alpha.summarize/step_1"]);
+    }
+  });
+
+  it("starts at a pipe that one domain only declares as signatures, read from the first", () => {
+    const signatures = [signature("alpha"), signature("alpha", "later")];
+    expect(resolveManifestMainPipe(manifest(ALPHA), signatures)).toEqual({
+      mainPipe: "alpha.summarize",
+      diagnostics: [],
+    });
+    const readings = defaultReadings({ bundles: signatures, manifest: manifest(ALPHA) });
+    expect(readings.mainPipe).toBe("alpha.summarize");
+    expect(Object.keys(readings.sites)).toEqual(["alpha.summarize"]);
+    expect(readings.inputs.map((input) => input.name)).toEqual(["text"]);
+    expect(codes(readings)).toEqual(["duplicate-pipe"]);
+  });
+
+  it("reads the first of two definitions in one domain, with a duplicate-pipe warning", () => {
+    const readings = defaultReadings({
+      bundles: [summarize("alpha"), sequence("alpha")],
+      manifest: manifest(ALPHA),
+    });
+    expect(readings.mainPipe).toBe("alpha.summarize");
+    expect(Object.keys(readings.sites)).toEqual(["alpha.summarize"]);
+    expect(codes(readings)).toEqual(["duplicate-pipe"]);
   });
 
   it("gives way to a main pipe the caller names", () => {

@@ -155,6 +155,26 @@ export interface MethodSource {
    * the first bundle wins, and the main pipe is the first `main_pipe` a bundle declares.
    */
   bundles: readonly MthdsBundleText[];
-  /** The pipe to read from, `code` or `domain.code`, in place of the bundles' `main_pipe`. */
-  mainPipe?: string;
+  /**
+   * The pipe to read from, `code` or `domain.code`, in place of the bundles' `main_pipe`.
+   * `null` names no main pipe, so there are no sites and every pipe reads as the main pipe of a
+   * method of its own. `undefined` reads from the one `manifest` names, else from the
+   * `main_pipe` the bundles declare.
+   */
+  mainPipe?: string | null;
+  /**
+   * The text of the method's `METHODS.toml`, when it has one. Unless `mainPipe` is given, the
+   * main pipe is the one it names, resolved as a runner resolves it, with no main pipe and a
+   * diagnostic where a run would be refused (`resolveManifestMainPipe`).
+   */
+  manifest?: string;
+}
+
+/** How a reading is bounded. */
+export interface ReadingsOptions {
+  /**
+   * The most sites the walks may add, a positive integer, `READINGS_MAX_SITES` by default; past
+   * it they stop and a `readings-truncated` diagnostic says so.
+   */
+  maxSites?: number;
 }

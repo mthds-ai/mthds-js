@@ -7,6 +7,8 @@
 export { defaultReadings, routedPath } from "./readings.js";
 export { resolveManifestMainPipe } from "./manifest.js";
 export type { ManifestMainPipe } from "./manifest.js";
+export { outcomeOrderReader } from "./outcome-order.js";
+export type { OutcomeOrderReader } from "./outcome-order.js";
 export {
   encodeOutcomeKey,
   privateBindingName,

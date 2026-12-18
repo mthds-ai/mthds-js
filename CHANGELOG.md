@@ -1,5 +1,15 @@
 # Changelog
 
+## [v0.48.0] - 2026-12-18
+
+### Added
+
+- **The declared order of a condition's outcomes**: `mthds/readings`, and `mthds` with it, exports `outcomeOrderReader(content)`, which takes a bundle's text and returns a function putting a pipe's outcome keys in the order the method declares them, where a parsed JavaScript object lists the keys that read as integers first. It is the order `defaultReadings` names its outcome sites by.
+
+### Fixed
+
+- **Outcome groups named by the first declared key in every TOML spelling**: `defaultReadings` now reads the declared order of integer outcome keys from any spelling of the `outcomes` table, such as a section per outcome (`[pipe.route.outcomes.9]`), dotted keys (`outcomes.9 = "…"`) or a quoted table name, where it took the smallest integer first and so gave the site of a group written `9` then `1` the path `outcome_1` instead of `outcome_9`.
+
 ## [v0.47.0] - 2026-12-18
 
 ### Fixed

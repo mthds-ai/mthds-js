@@ -4,10 +4,10 @@
  * the readings are derived from the method as written.
  */
 
-import { parse as parseToml } from "smol-toml";
 import { listMethodTree, MethodTreeError, type MethodTree } from "../../method-tree/index.js";
 import {
   defaultReadings,
+  resolveManifestMainPipe,
   type MethodReadings,
   type MthdsBundleText,
 } from "../../readings/index.js";
@@ -15,28 +15,15 @@ import { noteErrorDomain } from "../../usage-stats/outcome.js";
 
 const MANIFEST_NAME = "METHODS.toml";
 
-/** The `main_pipe` a method tree's manifest names, if it has a manifest that names one. */
-function manifestMainPipe(text: string): string | undefined {
-  try {
-    const raw = parseToml(text) as Record<string, unknown>;
-    const pkg = raw["package"];
-    if (pkg !== null && typeof pkg === "object" && !Array.isArray(pkg)) {
-      const mainPipe = (pkg as Record<string, unknown>)["main_pipe"];
-      if (typeof mainPipe === "string") return mainPipe;
-    }
-  } catch {
-    // A manifest that cannot be read names no main pipe; the bundles' own `main_pipe` applies.
-  }
-  return undefined;
-}
-
 /**
  * The `.mthds` bundles of a method tree, the entry first when one `.mthds` file was handed over,
- * then the rest in tree order, and the main pipe its manifest names.
+ * then the rest in tree order, and the main pipe its manifest names: resolved through its
+ * exports, `null` when it names none, and absent when the tree has no manifest, so that the
+ * bundles' own `main_pipe` applies.
  */
 export async function methodSourceOfTree(
   tree: MethodTree,
-): Promise<{ bundles: MthdsBundleText[]; mainPipe?: string }> {
+): Promise<{ bundles: MthdsBundleText[]; mainPipe?: string | null }> {
   const paths = tree.files.map((file) => file.path).filter((path) => path.endsWith(".mthds"));
   if (tree.entry !== null)
     paths.sort((a, b) => Number(b === tree.entry) - Number(a === tree.entry));
@@ -44,10 +31,9 @@ export async function methodSourceOfTree(
   for (const path of paths)
     bundles.push({ name: path, content: (await tree.readFile(path)).toString("utf-8") });
   const manifest = tree.files.find((file) => file.path === MANIFEST_NAME);
-  const mainPipe = manifest
-    ? manifestMainPipe((await tree.readFile(MANIFEST_NAME)).toString("utf-8"))
-    : undefined;
-  return mainPipe === undefined ? { bundles } : { bundles, mainPipe };
+  if (manifest === undefined) return { bundles };
+  const manifestText = (await tree.readFile(MANIFEST_NAME)).toString("utf-8");
+  return { bundles, mainPipe: resolveManifestMainPipe(manifestText, bundles) };
 }
 
 export async function printReadings(path: string, options: { mainPipe?: string }): Promise<void> {

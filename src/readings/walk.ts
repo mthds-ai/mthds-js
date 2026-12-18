@@ -71,6 +71,30 @@ export interface WalkLink {
   to: string;
 }
 
+/**
+ * The cap on the sites one reading of a method walks, across the walk from its main pipe and the
+ * walks from each pipe it never runs. A method that reuses a pipe expands it once per place it
+ * is used, so a few lines can name an exponential tree; past the cap the walk stops, and the
+ * readings say so in a `readings-truncated` diagnostic.
+ */
+export const READINGS_MAX_SITES = 2000;
+
+/** The sites the walks of one reading may still add, shared by all of them. */
+export class SiteBudget {
+  used = 0;
+  /** The path of the first site refused, once the cap is reached. */
+  refusedAt: string | null = null;
+
+  constructor(readonly limit: number) {}
+
+  get reached(): boolean {
+    return this.refusedAt !== null;
+  }
+}
+
+/** Thrown where a site would pass the cap, ending the walk; never leaves this module. */
+class SiteCapReached extends Error {}
+
 export interface MethodWalk {
   mainPipe: string | null;
   root: WalkSite | null;
@@ -159,6 +183,7 @@ class Walker {
     private readonly decls: MethodDecls,
     private readonly concepts: ConceptKnowledge,
     private readonly diagnostics: ReadingsDiagnostic[],
+    private readonly budget: SiteBudget,
   ) {}
 
   resolve(ref: string, domain: string): PipeDecl | "dependency" | null {
@@ -189,6 +214,11 @@ class Walker {
   private addSite(
     site: Omit<WalkSite, "children" | "writes" | "isBatch" | "dottedRoot"> & Partial<WalkSite>,
   ): WalkSite {
+    if (this.budget.used >= this.budget.limit) {
+      this.budget.refusedAt ??= site.path;
+      throw new SiteCapReached();
+    }
+    this.budget.used += 1;
     const full: WalkSite = { isBatch: false, dottedRoot: null, children: [], writes: [], ...site };
     this.sites.set(full.path, full);
     if (full.parent !== null) this.sites.get(full.parent)?.children.push(full.path);
@@ -622,10 +652,14 @@ function resolveMainPipe(
   return null;
 }
 
-/** The pipe the walk starts from: the one named, else the bundles' `main_pipe`, else none. */
+/**
+ * The pipe the walk starts from: the one named, else the bundles' `main_pipe`, else none. A
+ * `null` name, such as a manifest naming no main pipe gives, names none: the bundles' own
+ * `main_pipe` is not read.
+ */
 function entryPipe(
   decls: MethodDecls,
-  named: string | undefined,
+  named: string | null | undefined,
   diagnostics: ReadingsDiagnostic[],
 ): PipeDecl | null {
   if (decls.firstDomain === null) {
@@ -633,6 +667,14 @@ function entryPipe(
       severity: "error",
       code: "no-entry-pipe",
       message: "no bundle could be read",
+    });
+    return null;
+  }
+  if (named === null) {
+    diagnostics.push({
+      severity: "warning",
+      code: "missing-main-pipe",
+      message: "no main pipe is named; every pipe reads as the main pipe of a method of its own",
     });
     return null;
   }
@@ -648,16 +690,24 @@ function entryPipe(
   return null;
 }
 
-/** Walk a method from one pipe, as its main pipe. */
+/**
+ * Walk a method from one pipe, as its main pipe, spending the budget's sites. Where a site would
+ * pass the cap the walk stops, keeping the sites it added.
+ */
 export function walkFrom(
   decls: MethodDecls,
   concepts: ConceptKnowledge,
   pipe: PipeDecl,
   diagnostics: ReadingsDiagnostic[],
+  budget: SiteBudget,
 ): MethodWalk {
-  const walker = new Walker(decls, concepts, diagnostics);
+  const walker = new Walker(decls, concepts, diagnostics, budget);
   const ref = `${pipe.domain}.${pipe.code}`;
-  walker.walkPipe(ref, pipe.domain, ref, null, new Map(), null);
+  try {
+    walker.walkPipe(ref, pipe.domain, ref, null, new Map(), null);
+  } catch (error) {
+    if (!(error instanceof SiteCapReached)) throw error;
+  }
   return {
     mainPipe: ref,
     root: walker.sites.get(ref) ?? null,
@@ -667,15 +717,19 @@ export function walkFrom(
   };
 }
 
-/** Walk a method from its main pipe: the one named, else the bundles' `main_pipe`. */
+/**
+ * Walk a method from its main pipe: the one named, else, when `mainPipe` is `undefined`, the
+ * bundles' `main_pipe`. `null` names no main pipe.
+ */
 export function walkMethod(
   decls: MethodDecls,
   concepts: ConceptKnowledge,
-  mainPipe: string | undefined,
+  mainPipe: string | null | undefined,
   diagnostics: ReadingsDiagnostic[],
+  budget: SiteBudget,
 ): MethodWalk {
   const entry = entryPipe(decls, mainPipe, diagnostics);
   if (entry === null)
     return { mainPipe: null, root: null, sites: new Map(), values: new Map(), links: [] };
-  return walkFrom(decls, concepts, entry, diagnostics);
+  return walkFrom(decls, concepts, entry, diagnostics, budget);
 }

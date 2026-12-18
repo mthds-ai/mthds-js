@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **`resolveManifestMainPipe`**: `mthds/readings` exports `resolveManifestMainPipe(manifestToml, bundles)`, which resolves the bare `main_pipe` of a `METHODS.toml` through its `[exports.<domain>] pipes` as a runner does and returns `domain.code`, so a code that two domains define and one exports reads from the exported pipe instead of as `ambiguous-main-pipe`. `mthds readings` resolves a manifest's main pipe through it.
+
+### Changed
+
+- **A manifest naming no main pipe reads as no entry (Breaking)**: `defaultReadings` accepts `mainPipe: null`, which names no main pipe, so there are no sites and no inputs and every pipe reads as its own, while `undefined` still reads from the bundles' own `main_pipe`. `resolveManifestMainPipe` gives `null` for a manifest declaring no `main_pipe`, so `mthds readings` on such a method no longer falls back to the `main_pipe` a bundle declares, as a runner would not.
+
+### Fixed
+
+- **Default readings stay bounded**: the walks of one `defaultReadings` call add at most `READINGS_MAX_SITES` sites (`2000`), counting the walks from the pipes the main pipe never runs, and stop with a `readings-truncated` warning saying how many sites were kept; the `maxSites` option sets another cap. A method that reuses pipes could name an exponential tree, which the readings expanded without bound.
+- **Default readings in linear time**: the passes that find the values reaching a deliverable or gathered into the main output now visit each link once, and a pipe's sites are gathered without copying, so a 14-level doubling method read without a cap takes under a second where it took twenty.
+- **TOML parse diagnostics carry no source text**: a `toml-parse-error` diagnostic now gives the parser's one-line summary with the line and column, where it copied the faulty line and its neighbours, prompt text included.
+
 ## [v0.45.0] - 2026-12-18
 
 ### Added

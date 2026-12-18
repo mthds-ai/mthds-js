@@ -31,6 +31,7 @@ import type {
   PipeReadings,
   Reading,
   ReadingsDiagnostic,
+  ReadingsOptions,
   SiteReadings,
   StepReadings,
   ValueReadings,
@@ -39,6 +40,8 @@ import {
   BINDING_STEP_TYPE,
   CONTROLLER_TYPES,
   namesRoutedOn,
+  READINGS_MAX_SITES,
+  SiteBudget,
   walkFrom,
   walkMethod,
   type MethodWalk,
@@ -112,6 +115,8 @@ class Reader {
   private readonly sites: WalkSite[];
   private readonly mainRef: string | null;
   private readonly declaredInputs: Map<string, PipeDecl["inputs"][number][1]>;
+  /** Each batch item's list, by the item's address. */
+  private readonly listOf: Map<string, string>;
 
   constructor(
     private readonly walk: MethodWalk,
@@ -121,6 +126,32 @@ class Reader {
     const rootPipe = walk.root?.pipe ?? null;
     this.mainRef = rootPipe ? `${rootPipe.domain}.${rootPipe.code}` : null;
     this.declaredInputs = new Map(rootPipe?.inputs ?? []);
+    this.listOf = new Map(
+      walk.links.filter((link) => link.kind === "batch_item").map((link) => [link.to, link.from]),
+    );
+  }
+
+  /**
+   * Every value reached from the seeds by following the edges, each edge taken once: a worklist,
+   * so the cost grows with the edges rather than with the edges times the length of a chain.
+   */
+  private static closure(seeds: Iterable<string>, edges: Map<string, string[]>): Set<string> {
+    const reached = new Set(seeds);
+    const pending = [...reached];
+    for (let address = pending.pop(); address !== undefined; address = pending.pop()) {
+      for (const next of edges.get(address) ?? []) {
+        if (reached.has(next)) continue;
+        reached.add(next);
+        pending.push(next);
+      }
+    }
+    return reached;
+  }
+
+  private static addEdge(edges: Map<string, string[]>, from: string, to: string): void {
+    const list = edges.get(from);
+    if (list === undefined) edges.set(from, [to]);
+    else list.push(to);
   }
 
   private static isOperator(site: WalkSite): boolean {
@@ -129,11 +160,7 @@ class Reader {
 
   /** The value a batch item stands for, through any depth of batches: the list, or a dotted path's root. */
   private readAs(address: string): string {
-    const listOf = new Map(
-      this.walk.links
-        .filter((link) => link.kind === "batch_item")
-        .map((link) => [link.to, link.from]),
-    );
+    const listOf = this.listOf;
     const seen = new Set([address]);
     let current = address;
     for (
@@ -305,26 +332,19 @@ class Reader {
 
   /** The values that reach a deliverable: the main output and every value a PipeDocGen site reads, and what each is derived from. */
   private towardDelivery(): Set<string> {
-    const reached = new Set(this.walk.root?.writes ?? []);
+    const seeds = [...(this.walk.root?.writes ?? [])];
     for (const site of this.sites) {
-      if (site.pipeType === "PipeDocGen") for (const read of site.reads) reached.add(read.address);
+      if (site.pipeType === "PipeDocGen") for (const read of site.reads) seeds.push(read.address);
     }
-    for (let changed = true; changed; ) {
-      changed = false;
-      const reach = (address: string) => {
-        if (!reached.has(address)) {
-          reached.add(address);
-          changed = true;
-        }
-      };
-      for (const link of this.walk.links) if (reached.has(link.to)) reach(link.from);
-      for (const site of this.sites) {
-        if (!Reader.isOperator(site) || !site.writes.some((address) => reached.has(address)))
-          continue;
-        for (const read of site.reads) reach(read.address);
-      }
+    // Backwards: from a link's value to the value it is derived from, from an operator's output to what it reads.
+    const derivedFrom = new Map<string, string[]>();
+    for (const link of this.walk.links) Reader.addEdge(derivedFrom, link.to, link.from);
+    for (const site of this.sites) {
+      if (!Reader.isOperator(site)) continue;
+      for (const address of site.writes)
+        for (const read of site.reads) Reader.addEdge(derivedFrom, address, read.address);
     }
-    return reached;
+    return Reader.closure(seeds, derivedFrom);
   }
 
   // ── The steps ──
@@ -332,20 +352,12 @@ class Reader {
   steps(inputs: InputReadings[], thread: ReadonlySet<string>): Record<string, SiteReadings> {
     const roleOf = new Map(inputs.map((input) => [input.value, input.role.value]));
     // The main output, and every value batches and parallels alone gather or combine into it, at any depth.
-    const mainOutputs = new Set(this.walk.root?.writes ?? []);
-    for (let changed = true; changed; ) {
-      changed = false;
-      for (const link of this.walk.links) {
-        if (
-          (link.kind === "batch_gather" || link.kind === "parallel_combine") &&
-          mainOutputs.has(link.to) &&
-          !mainOutputs.has(link.from)
-        ) {
-          mainOutputs.add(link.from);
-          changed = true;
-        }
-      }
+    const gatheredFrom = new Map<string, string[]>();
+    for (const link of this.walk.links) {
+      if (link.kind === "batch_gather" || link.kind === "parallel_combine")
+        Reader.addEdge(gatheredFrom, link.to, link.from);
     }
+    const mainOutputs = Reader.closure(this.walk.root?.writes ?? [], gatheredFrom);
     const toDelivery = this.towardDelivery();
     const readings: Record<string, SiteReadings> = {};
     for (const site of this.sites) {
@@ -534,7 +546,10 @@ function pipeReadings(
 ): Record<string, PipeReadings> {
   const bySite = new Map<string, SiteReadings[]>();
   for (const site of Object.values(sites)) {
-    if (site.pipe !== null) bySite.set(site.pipe, [...(bySite.get(site.pipe) ?? []), site]);
+    if (site.pipe === null) continue;
+    const list = bySite.get(site.pipe);
+    if (list === undefined) bySite.set(site.pipe, [site]);
+    else list.push(site);
   }
   const pipes: Record<string, PipeReadings> = {};
   for (const [pipe, list] of bySite) {
@@ -566,28 +581,59 @@ function pipeReadings(
   return pipes;
 }
 
+/** The cap a caller asks for: a positive integer. */
+function siteCap(options: ReadingsOptions): number {
+  const cap = options.maxSites ?? READINGS_MAX_SITES;
+  if (!Number.isInteger(cap) || cap < 1)
+    throw new RangeError(`maxSites must be a positive integer, got ${String(cap)}`);
+  return cap;
+}
+
 /**
  * A method's default readings, from its bundles as the standard writes them: each site's and
  * each pipe's stage, task, focus and stakes, each method input's role, each value's standing,
  * and the subject's thread, every reading stated by a hint or derived by a named rule.
+ *
+ * Its walks add at most `options.maxSites` sites, `READINGS_MAX_SITES` by default, counting the
+ * walk from the main pipe first, then the walk from each pipe it never runs. Past the cap they
+ * stop, and a `readings-truncated` diagnostic says how many sites were kept.
  */
-export function defaultReadings(method: MethodSource): MethodReadings {
+export function defaultReadings(
+  method: MethodSource,
+  options: ReadingsOptions = {},
+): MethodReadings {
+  const budget = new SiteBudget(siteCap(options));
   const diagnostics: ReadingsDiagnostic[] = [];
   const decls = readMethodDecls(method.bundles, diagnostics);
   const concepts = new ConceptKnowledge(decls);
-  const walk = walkMethod(decls, concepts, method.mainPipe, diagnostics);
+  const walk = walkMethod(decls, concepts, method.mainPipe, diagnostics, budget);
+  const mainTruncated = budget.reached;
   const { reader, inputs, thread, onThread, sites } = readOver(walk, concepts);
   const everyPipe = [...decls.domains.values()].flatMap((domain) => [...domain.pipes.values()]);
   const readAsMain = (pipe: PipeDecl) => {
+    // Once the cap is reached no walk adds a site, so the pipes not yet read are left out.
+    if (budget.reached) return undefined;
     // The diagnostics of a walk from a pipe the main pipe never runs are not the method's.
-    const own = walkFrom(decls, concepts, pipe, []);
+    const own = walkFrom(decls, concepts, pipe, [], budget);
     return readOver(own, concepts).sites[own.mainPipe as string];
   };
+  const pipes = pipeReadings(sites, everyPipe, readAsMain);
+  if (budget.reached) {
+    const kept = walk.sites.size;
+    diagnostics.push({
+      severity: "warning",
+      code: "readings-truncated",
+      message: mainTruncated
+        ? `the walk stopped at the cap of ${budget.limit} sites: the ${kept} sites first met from the main pipe are kept, the sites past them and the pipes the main pipe never runs are not read`
+        : `the walks stopped at the cap of ${budget.limit} sites: the main pipe's ${kept} sites are all kept, and the pipes the main pipe never runs that were not read by then are left out of pipes`,
+      ...(mainTruncated && budget.refusedAt !== null ? { path: budget.refusedAt } : {}),
+    });
+  }
   return {
     standardVersion: DEFAULT_READINGS_STANDARD_VERSION,
     mainPipe: walk.mainPipe,
     sites,
-    pipes: pipeReadings(sites, everyPipe, readAsMain),
+    pipes,
     inputs,
     values: reader.values(inputs, onThread),
     thread,

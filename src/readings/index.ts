@@ -5,7 +5,14 @@
  */
 
 export { defaultReadings, routedPath } from "./readings.js";
-export { encodeOutcomeKey, privateBindingName, siteOfInvocation, VALUE_KINDS } from "./walk.js";
+export { resolveManifestMainPipe } from "./manifest.js";
+export {
+  encodeOutcomeKey,
+  privateBindingName,
+  READINGS_MAX_SITES,
+  siteOfInvocation,
+  VALUE_KINDS,
+} from "./walk.js";
 export type { ValueKind } from "./walk.js";
 export {
   DEFAULT_READINGS_STANDARD_VERSION,
@@ -39,6 +46,7 @@ export type {
   Reading,
   ReadingSource,
   ReadingsDiagnostic,
+  ReadingsOptions,
   SiteReadings,
   StepReadings,
   ValueReadings,

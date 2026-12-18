@@ -326,9 +326,9 @@ mthds readings [path] [OPTIONS]
 | Argument / Option | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | string | no | `.` | Method directory or `.mthds` file, read first when named |
-| `--main-pipe <ref>` | string | no | the manifest's `[package] main_pipe`, else the bundles' `main_pipe` | The pipe to read as the main pipe |
+| `--main-pipe <ref>` | string | no | the manifest's `[package] main_pipe`, resolved through its exports, else, with no manifest, the bundles' `main_pipe` | The pipe to read as the main pipe |
 
-A tree the standard refuses fails with exit code 1 and a message naming what to change. A method the readings cannot fully read is still read, and what was skipped is listed in the JSON's `diagnostics`.
+A tree the standard refuses fails with exit code 1 and a message naming what to change. A method the readings cannot fully read is still read, and what was skipped is listed in the JSON's `diagnostics`. A manifest that declares no `main_pipe` gives no main pipe, as a run would have none, and a method whose walk passes the cap on sites is read up to the cap, with a `readings-truncated` diagnostic.
 
 **Examples:**
 

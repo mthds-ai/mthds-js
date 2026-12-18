@@ -7,7 +7,7 @@
  * method is valid is the validator's work; the readings are given for whatever could be read.
  */
 
-import { parse as parseToml } from "smol-toml";
+import { parse as parseToml, TomlError } from "smol-toml";
 
 import type { MthdsBundleText, ReadingsDiagnostic } from "./types.js";
 
@@ -599,6 +599,17 @@ function bundleName(text: MthdsBundleText, index: number): string {
 }
 
 /**
+ * What a TOML parse error says, with none of the bundle's text: the parser's message ends with a
+ * copy of the faulty line and its neighbours, which may hold a prompt, so only its first line is
+ * kept, with the line and column it points at.
+ */
+function tomlErrorSummary(error: unknown): string {
+  if (!(error instanceof TomlError)) return "the bundle is not valid TOML";
+  const summary = error.message.split(/\r?\n/, 1)[0].trim();
+  return `${summary} (line ${error.line}, column ${error.column})`;
+}
+
+/**
  * Read a method's bundles into one set of declarations per domain. On a duplicate concept or
  * pipe the first bundle wins, except that a pipe's implementation wins over its declaration
  * without one; the main pipe is the first `main_pipe` a bundle declares.
@@ -620,7 +631,7 @@ export function readMethodDecls(
       diagnostics.push({
         severity: "error",
         code: "toml-parse-error",
-        message: `${name}: ${error instanceof Error ? error.message : String(error)}`,
+        message: `${name}: ${tomlErrorSummary(error)}`,
       });
       return;
     }

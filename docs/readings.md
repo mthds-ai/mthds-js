@@ -15,25 +15,38 @@ const readings = defaultReadings({
 });
 ```
 
-`defaultReadings` takes the `.mthds` texts of a method's bundles, each a string or `{ name, content }`, and optionally the pipe to read as the main pipe. It reads the method as written, never a structure built from it such as a graph, so it needs no runner and no network. It is pure: `mthds/readings` imports no Node built-in, and the top-level `mthds` barrel re-exports it.
+`defaultReadings` takes the `.mthds` texts of a method's bundles, each a string or `{ name, content }`, and optionally the pipe to read as the main pipe, plus options as a second argument (see "The cap on sites" below). It reads the method as written, never a structure built from it such as a graph, so it needs no runner and no network. It is pure: `mthds/readings` imports no Node built-in, and the top-level `mthds` barrel re-exports it.
 
-The main pipe is the one named, else the `main_pipe` the bundles declare. With neither, `mainPipe` is `null`, `sites` is empty, and every pipe reads as the main pipe of a method of its own under `pipes`. The function never throws on a method it cannot fully read: what it skips is reported in `diagnostics`, each with a `severity`, a `code`, a `message` and, where it applies, the site `path`.
+The main pipe is the one named, else, when `mainPipe` is left `undefined`, the `main_pipe` the bundles declare. `mainPipe: null` names no main pipe at all, the bundles' own `main_pipe` included: it is what a manifest declaring no `main_pipe` gives (see "The main pipe a manifest names" below), since a runner then has no pipe to start at. With no main pipe, the readings' `mainPipe` is `null`, `sites` and `inputs` are empty, and every pipe reads as the main pipe of a method of its own under `pipes`. The function never throws on a method it cannot fully read: what it skips is reported in `diagnostics`, each with a `severity`, a `code`, a `message` and, where it applies, the site `path`.
 
 | Code | What it reports |
 |---|---|
-| `toml-parse-error` | A bundle that is not TOML, which is skipped |
+| `toml-parse-error` | A bundle that is not TOML, which is skipped. The message is the parser's one-line summary with the line and column it points at, never the bundle's text, which may hold a prompt |
 | `invalid-bundle-shape`, `missing-domain` | A bundle whose pipe section is not a table, or that names no domain, which is skipped whole: none of its concepts, pipes or `main_pipe` is read |
 | `invalid-concept-entry`, `invalid-concept-ref` | A concept or a concept reference that cannot be read, which reads as no concept |
 | `unknown-pipe-type` | A pipe that states no type and is no contract-only signature, which is skipped |
 | `duplicate-concept`, `duplicate-pipe` | A second declaration of one code, the first being kept |
 | `invalid-step` | A sequence's step or a parallel's branch that cannot be read, which has no site; the steps or branches after it keep the numbers their written positions give them |
 | `invalid-batch-step` | A step or a branch stating only one of `batch_over` and `batch_as`, read as a step that does not batch |
-| `missing-main-pipe`, `no-entry-pipe` | No main pipe to read from |
+| `missing-main-pipe`, `no-entry-pipe` | No main pipe to read from: none named and none declared, `mainPipe: null`, or no bundle read |
 | `ambiguous-main-pipe` | A bare main pipe code that no bundle declares as its `main_pipe` and that several domains hold a pipe of |
 | `unresolved-pipe-ref` | A pipe reference that names no pipe, which has no site |
 | `unresolved-dependency` | A pipe of a dependency (`alias->domain.code`), which is not read: its site reads nothing and makes a value of no known concept |
 | `cyclic-pipe-ref` | A pipe that already runs at a site above, whose tree ends there |
 | `binding-path-unresolved` | A binding path the declared structures cannot walk, whose result has no concept |
+| `readings-truncated` | The walks reached the cap on sites and stopped; the message says how many sites of the main pipe's tree were kept, and `path` names the first site left out when the cap cut that tree |
+
+### The cap on sites
+
+A method that reuses a pipe has a site for each place the pipe runs, so a few lines can name a tree that doubles at every level: a sequence running the next pipe twice, nested a dozen deep, has tens of thousands of sites. The walks of one call therefore add at most `READINGS_MAX_SITES` sites, `2000`, which no real method approaches; a caller may set another positive integer as `maxSites`:
+
+```ts
+import { defaultReadings, READINGS_MAX_SITES } from "mthds/readings";
+
+const readings = defaultReadings(method, { maxSites: 5 * READINGS_MAX_SITES });
+```
+
+The cap counts every walk the call makes: the walk from the main pipe first, then the walk from each pipe the main pipe never runs, which reads as the root of a method of its own. Past the cap nothing more is walked and the readings are never cut silently: a `readings-truncated` warning says how many sites were kept. When the cap cuts the main pipe's tree, `sites` holds the sites the walk met first, in the order it met them, each read from what the walk saw, and the pipes the main pipe never runs are left out of `pipes`; when it cuts only the later walks, the main pipe's tree is whole and the pipes not read by then are left out of `pipes`. The passes over the walk are linear in its sites, links and values, so a reading at the cap takes milliseconds.
 
 ## What it returns
 
@@ -91,9 +104,26 @@ A word a hint states overrides the derived reading only when it is in its key's 
 - **An input's role is stated** when its slot states one or its concept declares one along its refinement chain, the slot's own winning; the source then names the pipe or the concept.
 - **Inputs read alike** are file-valued inputs only: two text inputs read by one step keep the roles their positions give them.
 - **A package-qualified concept** (`alias->domain.Concept`) names a dependency's concept, which is not read: it is kept as written and reads as a concept the method knows nothing of, so a slot typed by it keeps its stated role.
-- **A bare main pipe code**, as a manifest writes it, names the pipe of that code in the domain whose bundle declares it as its `main_pipe`, else in the one domain holding a pipe of that code.
+- **A bare main pipe code** handed to `defaultReadings` names the pipe of that code in the domain whose bundle declares it as its `main_pipe`, else in the one domain holding a pipe of that code. A manifest's bare `main_pipe` is resolved first through its exports, by `resolveManifestMainPipe`.
 - **A parallel** combines its branches into the `output` it declares, under the step's `result`.
 - **A batch written on a step or a branch** reads the list it batches over, and its `item` site reads the batch items. For the read-alike rule, though, a batch site over a plain `batch_over` reads nothing: the items count through the sites that read them.
+
+## The main pipe a manifest names
+
+```ts
+import { defaultReadings, resolveManifestMainPipe } from "mthds/readings";
+
+const mainPipe = resolveManifestMainPipe(methodsTomlText, bundles);
+const readings = defaultReadings({ bundles, mainPipe });
+```
+
+`resolveManifestMainPipe(manifestToml: string, bundles: readonly MthdsBundleText[]): string | null` reads the `main_pipe` a method's `METHODS.toml` declares under `[package]` the way a runner does, so that every consumer of the readings, the `mthds readings` command included, starts where a run would start:
+
+- A bare code is resolved through the manifest's exports: among the domains whose `[exports.<domain>] pipes` list the code, a nested table such as `[exports.legal.contracts]` naming the dotted domain, the one whose bundles define it gives `domain.code`. Two domains may both define `summarize`; when only `alpha` exports it, the main pipe is `alpha.summarize`, never `ambiguous-main-pipe`.
+- When no exporting domain defines the code, or several do, the code comes back as written, and `defaultReadings` resolves or reports it as it does any bare code; a qualified name also comes back as written.
+- A manifest that declares no `main_pipe`, or that cannot be read as TOML, gives `null`: the method has no main pipe, and its bundles' own `main_pipe` does not apply.
+
+Call it only for a method that has a manifest. Without one, leave `mainPipe` undefined, so the `main_pipe` a bundle declares applies. Like `defaultReadings`, it imports no Node built-in.
 
 ## The command
 
@@ -101,4 +131,4 @@ A word a hint states overrides the derived reading only when it is in its key's 
 mthds readings [path] [--main-pipe <ref>]
 ```
 
-`mthds readings` prints the readings of a method directory, or of one `.mthds` file, as the JSON `MethodReadings` above, for the conformance suite and any tool reading a method. It lists the method tree as `mthds files` does (see [method-tree.md](./method-tree.md)), reads every `.mthds` file in it, the file handed over first, and reads from the main pipe named by `--main-pipe`, else by the manifest's `[package] main_pipe`, else by the bundles. A tree the standard refuses fails with exit code 1 and the refusal's message. See `CLI.md`.
+`mthds readings` prints the readings of a method directory, or of one `.mthds` file, as the JSON `MethodReadings` above, for the conformance suite and any tool reading a method. It lists the method tree as `mthds files` does (see [method-tree.md](./method-tree.md)), reads every `.mthds` file in it, the file handed over first, and reads from the main pipe named by `--main-pipe`, else, when the tree has a `METHODS.toml`, by the manifest through `resolveManifestMainPipe`, a manifest declaring none giving no main pipe, else by the bundles. A tree the standard refuses fails with exit code 1 and the refusal's message. See `CLI.md`.

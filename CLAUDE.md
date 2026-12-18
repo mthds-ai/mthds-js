@@ -66,7 +66,8 @@ src/
 ├── readings/                       # PURE: a method's default readings (mthds/readings) — see docs/readings.md
 │   ├── readings.ts                 # defaultReadings(): stage, task, focus, stakes, role, standing, thread, each with its source
 │   ├── rules.ts                    # The standard's rule tables and ids, in the order they are tried
-│   ├── walk.ts                     # The sites, values and links of the tree of pipes the main pipe runs
+│   ├── walk.ts                     # The sites, values and links of the tree of pipes the main pipe runs, bounded by READINGS_MAX_SITES
+│   ├── manifest.ts                 # resolveManifestMainPipe(): a manifest's main pipe, resolved through its exports
 │   ├── bundles.ts / concepts.ts    # The bundles as declared; refinement, effective hints, applicability, binding walks
 │   └── types.ts                    # MethodReadings and its parts
 ├── method-tree/                    # The method tree: lister, .gitignore matching, tree paths, case folding, digest, references, file entries — see docs/method-tree.md

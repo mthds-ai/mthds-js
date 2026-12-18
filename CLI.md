@@ -326,9 +326,9 @@ mthds readings [path] [OPTIONS]
 | Argument / Option | Type | Required | Default | Description |
 |---|---|---|---|---|
 | `path` | string | no | `.` | Method directory or `.mthds` file, read first when named |
-| `--main-pipe <ref>` | string | no | the manifest's `[package] main_pipe`, resolved through its exports as a run resolves it, else, with no manifest, the bundles' `main_pipe` | The pipe to read as the main pipe |
+| `--main-pipe <ref>` | string | no | the manifest's `[package] main_pipe`, resolved through its exports as a run resolves it, else, with no manifest, the one `main_pipe` the bundles declare, none when they name different pipes | The pipe to read as the main pipe |
 
-A tree the standard refuses fails with exit code 1 and a message naming what to change. A method the readings cannot fully read is still read, and what was skipped is listed in the JSON's `diagnostics`. A manifest that declares no `main_pipe`, or names one a run would refuse (not exported, defined by no exporting domain or by several bundles), gives no main pipe, with a diagnostic, and a method whose walk passes the cap on sites or on depth is read up to the cap, with a `readings-truncated` diagnostic.
+A tree the standard refuses fails with exit code 1 and a message naming what to change. A method the readings cannot fully read is still read, and what was skipped is listed in the JSON's `diagnostics`. A manifest that declares no `main_pipe`, or names one a run would refuse (not exported, defined by no exporting domain or by several bundles), gives no main pipe, with a diagnostic, as do bundles with no manifest whose `main_pipe` declarations name different pipes, and a method whose walk passes the cap on sites or on depth is read up to the cap, with a `readings-truncated` diagnostic naming the pipes the main pipe runs only past the cap, which have no reading.
 
 **Examples:**
 

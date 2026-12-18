@@ -123,8 +123,6 @@ export interface MethodDecls {
   domains: Map<string, DomainDecls>;
   /** The first bundle's domain, the domain a bare entry ref is read in when no bundle declares `main_pipe`. */
   firstDomain: string | null;
-  /** The first `main_pipe` a bundle declares, with that bundle's domain. */
-  mainPipe: { ref: string; domain: string } | null;
   /** Every `main_pipe` a bundle declares, with that bundle's domain, in bundle order. */
   mainPipeDeclarations: { ref: string; domain: string }[];
   /** Each bundle read, in bundle order: its domain and the codes its pipe table holds, as a runner lists its entry candidates. */
@@ -614,7 +612,7 @@ export function tomlErrorSummary(error: unknown): string {
 /**
  * Read a method's bundles into one set of declarations per domain. On a duplicate concept or
  * pipe the first bundle wins, except that a pipe's implementation wins over its declaration
- * without one; the main pipe is the first `main_pipe` a bundle declares.
+ * without one. Every `main_pipe` a bundle declares is kept, for the walk to find its entry.
  */
 export function readMethodDecls(
   bundles: readonly MthdsBundleText[],
@@ -622,7 +620,6 @@ export function readMethodDecls(
 ): MethodDecls {
   const domains = new Map<string, DomainDecls>();
   let firstDomain: string | null = null;
-  let mainPipe: MethodDecls["mainPipe"] = null;
   const mainPipeDeclarations: MethodDecls["mainPipeDeclarations"] = [];
   const read: MethodDecls["bundles"] = [];
   bundles.forEach((text, index) => {
@@ -659,10 +656,7 @@ export function readMethodDecls(
     firstDomain ??= domain;
     read.push({ domain, pipeCodes: new Set(Object.keys(root.pipe ?? {})) });
     const declaredPipe = str(root.main_pipe);
-    if (declaredPipe !== null) {
-      mainPipeDeclarations.push({ ref: declaredPipe, domain });
-      mainPipe ??= { ref: declaredPipe, domain };
-    }
+    if (declaredPipe !== null) mainPipeDeclarations.push({ ref: declaredPipe, domain });
     const decls = domains.get(domain) ?? { domain, concepts: new Map(), pipes: new Map() };
     domains.set(domain, decls);
     const concepts = readConcepts(root.concept, domain, diagnostics);
@@ -699,5 +693,5 @@ export function readMethodDecls(
       }
     }
   });
-  return { domains, firstDomain, mainPipe, mainPipeDeclarations, bundles: read };
+  return { domains, firstDomain, mainPipeDeclarations, bundles: read };
 }

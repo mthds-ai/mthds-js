@@ -1,5 +1,12 @@
 # Changelog
 
+## [Unreleased]
+
+### Fixed
+
+- **Default readings decide a never-run pipe on the pipe references**: a pipe the main pipe never runs is now one that no chain of pipe references leads to from it, so a pipe the walk did not reach because the cap on depth or on sites stopped it has no reading, where it read as a method of its own, and the `readings-truncated` warning names those pipes and gives their count. The pipes the main pipe never runs are still read on their own.
+- **Several bundle main pipes give no main pipe**: in a method with no manifest and no `mainPipe` named, bundles declaring a `main_pipe` that names different pipes now give no main pipe and an `ambiguous-main-pipe` error, every pipe reading as its own, where the first bundle's `main_pipe` won silently; several declaring the same pipe still read from it.
+
 ## [v0.46.0] - 2026-12-18
 
 ### Added

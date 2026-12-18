@@ -1,5 +1,13 @@
 # Changelog
 
+## [v0.47.0] - 2026-12-18
+
+### Fixed
+
+- **Default readings decide a never-run pipe on the pipe references**: a pipe the main pipe never runs is now one that no chain of pipe references leads to from it, so a pipe the main pipe runs that the walk did not reach before the cap on depth or on sites stopped it has no reading, where it read as a method of its own, and the `readings-truncated` warning names those pipes and gives their count. The pipes the main pipe never runs are still read on their own.
+- **A bundle's `main_pipe` gives the main pipe as a run takes it (Breaking)**: in a method with no manifest and no `mainPipe` named, several bundles declaring a `main_pipe`, even the same pipe, now give no main pipe and an `ambiguous-main-pipe` error, every pipe reading as its own, where the first bundle's `main_pipe` won silently. The one bundle declaring a `main_pipe` names a pipe of its own domain: a code its domain does not define, or a `main_pipe` that is not a bare pipe code, gives no main pipe and an `unresolved-pipe-ref` error, where it was read from another domain's pipe of that code.
+- **Outcome keys read in one pass over a bundle**: reading the declarations of a bundle with many conditions whose outcome keys read as numbers, such as `"1"`, scanned the bundle's whole text once per condition, so a bundle of half a megabyte took seconds; each bundle's pipe sections are now indexed once.
+
 ## [v0.46.0] - 2026-12-18
 
 ### Added

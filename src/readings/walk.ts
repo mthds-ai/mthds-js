@@ -79,21 +79,38 @@ export interface WalkLink {
  */
 export const READINGS_MAX_SITES = 2000;
 
-/** The sites the walks of one reading may still add, shared by all of them. */
+/**
+ * The deepest a site may sit below the root of its walk, the root being at depth 0. A runner
+ * nests pipes a few dozen deep at most; past this depth the walk stops, as at the cap on sites,
+ * before a chain of nested pipes can exhaust the call stack.
+ */
+export const READINGS_MAX_DEPTH = 200;
+
+/**
+ * The sites the walks of one reading may still add, shared by all of them, and the depth each
+ * walk may reach. The cap on sites, once reached, stops every later walk; the cap on depth stops
+ * only the walk that reaches it.
+ */
 export class SiteBudget {
   used = 0;
-  /** The path of the first site refused, once the cap is reached. */
-  refusedAt: string | null = null;
+  /** The first site refused for the cap on sites. */
+  sitesRefusedAt: string | null = null;
+  /** The first site refused for the cap on depth. */
+  depthRefusedAt: string | null = null;
 
-  constructor(readonly limit: number) {}
+  constructor(
+    readonly limit: number,
+    readonly maxDepth: number = READINGS_MAX_DEPTH,
+  ) {}
 
-  get reached(): boolean {
-    return this.refusedAt !== null;
+  /** Whether the cap on sites is reached, so that no walk adds a site. */
+  get exhausted(): boolean {
+    return this.used >= this.limit;
   }
 }
 
-/** Thrown where a site would pass the cap, ending the walk; never leaves this module. */
-class SiteCapReached extends Error {}
+/** Thrown where a site would pass a limit, ending the walk; never leaves this module. */
+class WalkLimitReached extends Error {}
 
 export interface MethodWalk {
   mainPipe: string | null;
@@ -178,12 +195,16 @@ class Walker {
   readonly values = new Map<string, WalkValue>();
   readonly links: WalkLink[] = [];
   private readonly stack: string[] = [];
+  /** Each site's depth below the root of the walk. */
+  private readonly depths = new Map<string, number>();
 
   constructor(
     private readonly decls: MethodDecls,
     private readonly concepts: ConceptKnowledge,
     private readonly diagnostics: ReadingsDiagnostic[],
     private readonly budget: SiteBudget,
+    /** Whether a controller at the root is read alone, its tree not walked. */
+    private readonly rootOnly = false,
   ) {}
 
   resolve(ref: string, domain: string): PipeDecl | "dependency" | null {
@@ -214,11 +235,17 @@ class Walker {
   private addSite(
     site: Omit<WalkSite, "children" | "writes" | "isBatch" | "dottedRoot"> & Partial<WalkSite>,
   ): WalkSite {
-    if (this.budget.used >= this.budget.limit) {
-      this.budget.refusedAt ??= site.path;
-      throw new SiteCapReached();
+    const depth = site.parent === null ? 0 : (this.depths.get(site.parent) ?? 0) + 1;
+    if (this.budget.exhausted) {
+      this.budget.sitesRefusedAt ??= site.path;
+      throw new WalkLimitReached();
+    }
+    if (depth > this.budget.maxDepth) {
+      this.budget.depthRefusedAt ??= site.path;
+      throw new WalkLimitReached();
     }
     this.budget.used += 1;
+    this.depths.set(site.path, depth);
     const full: WalkSite = { isBatch: false, dottedRoot: null, children: [], writes: [], ...site };
     this.sites.set(full.path, full);
     if (full.parent !== null) this.sites.get(full.parent)?.children.push(full.path);
@@ -289,6 +316,8 @@ class Walker {
       });
       return { output: null, eachOutputs: [] };
     }
+    // A controller's own readings never depend on the sites below it.
+    if (isController && this.rootOnly && parent === null) return { output: null, eachOutputs: [] };
     if (!isController) {
       const name = resultName ?? defaultName(pipe.output?.concept ?? null);
       site.writes = [
@@ -692,7 +721,8 @@ function entryPipe(
 
 /**
  * Walk a method from one pipe, as its main pipe, spending the budget's sites. Where a site would
- * pass the cap the walk stops, keeping the sites it added.
+ * pass the cap on sites or on depth the walk stops, keeping the sites it added. With `rootOnly`,
+ * a controller is read alone, as the root of a method whose readings are wanted for it only.
  */
 export function walkFrom(
   decls: MethodDecls,
@@ -700,13 +730,14 @@ export function walkFrom(
   pipe: PipeDecl,
   diagnostics: ReadingsDiagnostic[],
   budget: SiteBudget,
+  rootOnly = false,
 ): MethodWalk {
-  const walker = new Walker(decls, concepts, diagnostics, budget);
+  const walker = new Walker(decls, concepts, diagnostics, budget, rootOnly);
   const ref = `${pipe.domain}.${pipe.code}`;
   try {
     walker.walkPipe(ref, pipe.domain, ref, null, new Map(), null);
   } catch (error) {
-    if (!(error instanceof SiteCapReached)) throw error;
+    if (!(error instanceof WalkLimitReached)) throw error;
   }
   return {
     mainPipe: ref,
@@ -729,7 +760,11 @@ export function walkMethod(
   budget: SiteBudget,
 ): MethodWalk {
   const entry = entryPipe(decls, mainPipe, diagnostics);
-  if (entry === null)
-    return { mainPipe: null, root: null, sites: new Map(), values: new Map(), links: [] };
+  if (entry === null) return emptyWalk();
   return walkFrom(decls, concepts, entry, diagnostics, budget);
+}
+
+/** The walk of a method with no main pipe: no site, no value. */
+export function emptyWalk(): MethodWalk {
+  return { mainPipe: null, root: null, sites: new Map(), values: new Map(), links: [] };
 }

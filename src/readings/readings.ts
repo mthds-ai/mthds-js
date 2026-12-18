@@ -18,6 +18,7 @@ import {
   type TaskWord,
 } from "../protocol/intent_hints.js";
 import { readMethodDecls, type PipeDecl } from "./bundles.js";
+import { manifestMainPipe } from "./manifest.js";
 import { ConceptKnowledge } from "./concepts.js";
 import {
   DEFAULT_READINGS_STANDARD_VERSION,
@@ -39,6 +40,7 @@ import type {
 import {
   BINDING_STEP_TYPE,
   CONTROLLER_TYPES,
+  emptyWalk,
   namesRoutedOn,
   READINGS_MAX_SITES,
   SiteBudget,
@@ -268,22 +270,51 @@ class Reader {
       if (input.role.value === "subject")
         thread.set(input.value, derived(input.value, "thread.subject-input"));
     }
-    const reach = (address: string): boolean => {
-      if (thread.has(address)) return false;
-      thread.set(address, derived(address, "thread.derived"));
-      return true;
-    };
-    for (let changed = true; changed; ) {
-      changed = false;
-      for (const site of this.sites) {
-        if (!Reader.isOperator(site) || !site.reads.some((read) => thread.has(read.address)))
-          continue;
-        for (const address of site.writes) changed = reach(address) || changed;
+    // The thread is listed in the order of a pass-by-pass reading: each pass takes the operator
+    // sites in walk order, then the links, a site reaching its writes once it reads a value on
+    // the thread, a link its value once its source is on it, until a pass reaches nothing new.
+    // Rather than repeat whole passes, each site or link is scheduled once, at the first
+    // position after the moment it can first fire: later in the same pass, else in the next.
+    // Position `i` is the i-th site, and `sites.length + j` the j-th link.
+    const width = this.sites.length + this.walk.links.length;
+    const triggers = new Map<string, number[]>();
+    this.sites.forEach((site, index) => {
+      if (!Reader.isOperator(site) || site.writes.length === 0) return;
+      for (const read of site.reads) Reader.addTrigger(triggers, read.address, index);
+    });
+    this.walk.links.forEach((link, index) =>
+      Reader.addTrigger(triggers, link.from, this.sites.length + index),
+    );
+    const scheduled = new Set<number>();
+    const queue = new MinHeap();
+    const reachedAt = (address: string, pass: number, position: number) => {
+      for (const item of triggers.get(address) ?? []) {
+        if (scheduled.has(item)) continue;
+        scheduled.add(item);
+        queue.push((item > position ? pass : pass + 1) * width + item);
       }
-      for (const link of this.walk.links)
-        if (thread.has(link.from)) changed = reach(link.to) || changed;
+    };
+    for (const address of thread.keys()) reachedAt(address, 0, -1);
+    for (let key = queue.pop(); key !== undefined; key = queue.pop()) {
+      const pass = Math.floor(key / width);
+      const item = key - pass * width;
+      const reached =
+        item < this.sites.length
+          ? this.sites[item].writes
+          : [this.walk.links[item - this.sites.length].to];
+      for (const address of reached) {
+        if (thread.has(address)) continue;
+        thread.set(address, derived(address, "thread.derived"));
+        reachedAt(address, pass, item);
+      }
     }
     return [...thread.values()];
+  }
+
+  private static addTrigger(triggers: Map<string, number[]>, address: string, item: number) {
+    const list = triggers.get(address);
+    if (list === undefined) triggers.set(address, [item]);
+    else if (list[list.length - 1] !== item) list.push(item);
   }
 
   // ── The values ──
@@ -404,14 +435,20 @@ class Reader {
       if (site.parent !== null && readings[site.path].onThread)
         readings[site.parent].onThread = true;
     }
-    // A batch read as one step, inside out.
+    // A batch read as one step, inside out, each batch read once.
+    const oneStep = new Map<string, StepReadings | undefined>();
     const asOneStep = (path: string): StepReadings | undefined => {
+      if (oneStep.has(path)) return oneStep.get(path);
       const site = this.walk.sites.get(path);
       const item = this.walk.sites.get(`${path}/item`);
-      if (!site?.isBatch || item === undefined) return undefined;
-      const batched =
-        (item.isBatch ? asOneStep(item.path) : undefined) ?? stepOf(readings[item.path]);
-      return withBatchHints(batched, stepOf(readings[path]));
+      let step: StepReadings | undefined;
+      if (site?.isBatch && item !== undefined) {
+        const batched =
+          (item.isBatch ? asOneStep(item.path) : undefined) ?? stepOf(readings[item.path]);
+        step = withBatchHints(batched, stepOf(readings[path]));
+      }
+      oneStep.set(path, step);
+      return step;
     };
     for (const site of this.sites) {
       const step = asOneStep(site.path);
@@ -489,6 +526,41 @@ class Reader {
     if (path === null) return false;
     const concept = pipe.inputs.find(([name]) => name === path.inputName)?.[1].concept ?? null;
     return this.concepts.fieldsWithHint(concept, "part", "verdict").includes(path.field);
+  }
+}
+
+/** A binary min-heap of numbers. */
+class MinHeap {
+  private readonly items: number[] = [];
+
+  push(value: number): void {
+    const items = this.items;
+    let index = items.push(value) - 1;
+    while (index > 0) {
+      const parent = (index - 1) >> 1;
+      if (items[parent] <= value) break;
+      items[index] = items[parent];
+      index = parent;
+    }
+    items[index] = value;
+  }
+
+  pop(): number | undefined {
+    const items = this.items;
+    const top = items[0];
+    const last = items.pop();
+    if (items.length === 0 || last === undefined) return top;
+    let index = 0;
+    for (;;) {
+      const left = 2 * index + 1;
+      if (left >= items.length) break;
+      const child = left + 1 < items.length && items[left + 1] < items[left] ? left + 1 : left;
+      if (items[child] >= last) break;
+      items[index] = items[child];
+      index = child;
+    }
+    items[index] = last;
+    return top;
   }
 }
 
@@ -594,9 +666,14 @@ function siteCap(options: ReadingsOptions): number {
  * each pipe's stage, task, focus and stakes, each method input's role, each value's standing,
  * and the subject's thread, every reading stated by a hint or derived by a named rule.
  *
+ * The main pipe is `method.mainPipe` when it is given, `null` naming none; else, with
+ * `method.manifest`, the one the manifest names, resolved as a runner resolves it; else the
+ * `main_pipe` the bundles declare.
+ *
  * Its walks add at most `options.maxSites` sites, `READINGS_MAX_SITES` by default, counting the
- * walk from the main pipe first, then the walk from each pipe it never runs. Past the cap they
- * stop, and a `readings-truncated` diagnostic says how many sites were kept.
+ * walk from the main pipe first, then the walk from each pipe it never runs, and none goes
+ * deeper than `READINGS_MAX_DEPTH`. Past either cap a walk stops, and a `readings-truncated`
+ * diagnostic says which cap and how many sites were kept.
  */
 export function defaultReadings(
   method: MethodSource,
@@ -606,27 +683,53 @@ export function defaultReadings(
   const diagnostics: ReadingsDiagnostic[] = [];
   const decls = readMethodDecls(method.bundles, diagnostics);
   const concepts = new ConceptKnowledge(decls);
-  const walk = walkMethod(decls, concepts, method.mainPipe, diagnostics, budget);
-  const mainTruncated = budget.reached;
+  let walk: MethodWalk;
+  if (method.mainPipe === undefined && method.manifest !== undefined) {
+    const named = manifestMainPipe(method.manifest, decls);
+    diagnostics.push(...named.diagnostics);
+    walk =
+      named.mainPipe === null
+        ? emptyWalk()
+        : walkMethod(decls, concepts, named.mainPipe, diagnostics, budget);
+  } else {
+    walk = walkMethod(decls, concepts, method.mainPipe, diagnostics, budget);
+  }
+  const cutBy = { sites: budget.sitesRefusedAt, depth: budget.depthRefusedAt };
   const { reader, inputs, thread, onThread, sites } = readOver(walk, concepts);
   const everyPipe = [...decls.domains.values()].flatMap((domain) => [...domain.pipes.values()]);
   const readAsMain = (pipe: PipeDecl) => {
-    // Once the cap is reached no walk adds a site, so the pipes not yet read are left out.
-    if (budget.reached) return undefined;
-    // The diagnostics of a walk from a pipe the main pipe never runs are not the method's.
-    const own = walkFrom(decls, concepts, pipe, [], budget);
+    // Once the cap on sites is reached no walk adds a site, so the pipes not yet read are left out.
+    if (budget.exhausted) {
+      budget.sitesRefusedAt ??= `${pipe.domain}.${pipe.code}`;
+      return undefined;
+    }
+    // Only the pipe's own site is read: a controller's readings never depend on the sites below
+    // it, which are read as pipes of their own. Its walk's diagnostics are not the method's.
+    const own = walkFrom(decls, concepts, pipe, [], budget, true);
     return readOver(own, concepts).sites[own.mainPipe as string];
   };
   const pipes = pipeReadings(sites, everyPipe, readAsMain);
-  if (budget.reached) {
-    const kept = walk.sites.size;
+  const kept = walk.sites.size;
+  if (cutBy.depth !== null) {
     diagnostics.push({
       severity: "warning",
       code: "readings-truncated",
-      message: mainTruncated
-        ? `the walk stopped at the cap of ${budget.limit} sites: the ${kept} sites first met from the main pipe are kept, the sites past them and the pipes the main pipe never runs are not read`
-        : `the walks stopped at the cap of ${budget.limit} sites: the main pipe's ${kept} sites are all kept, and the pipes the main pipe never runs that were not read by then are left out of pipes`,
-      ...(mainTruncated && budget.refusedAt !== null ? { path: budget.refusedAt } : {}),
+      message: `the walk from the main pipe stopped at the cap of ${budget.maxDepth} levels of nesting: the ${kept} sites met before it are kept, and the sites past it are not read`,
+      path: cutBy.depth,
+    });
+  } else if (cutBy.sites !== null) {
+    diagnostics.push({
+      severity: "warning",
+      code: "readings-truncated",
+      message: `the walk stopped at the cap of ${budget.limit} sites: the ${kept} sites first met from the main pipe are kept, the sites past them and the pipes the main pipe never runs are not read`,
+      path: cutBy.sites,
+    });
+  }
+  if (cutBy.sites === null && budget.sitesRefusedAt !== null) {
+    diagnostics.push({
+      severity: "warning",
+      code: "readings-truncated",
+      message: `the walks stopped at the cap of ${budget.limit} sites: the main pipe's ${kept} sites are kept, and the pipes the main pipe never runs that were not read by then are left out of pipes`,
     });
   }
   return {

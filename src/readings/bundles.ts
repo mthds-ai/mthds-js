@@ -127,6 +127,8 @@ export interface MethodDecls {
   mainPipe: { ref: string; domain: string } | null;
   /** Every `main_pipe` a bundle declares, with that bundle's domain, in bundle order. */
   mainPipeDeclarations: { ref: string; domain: string }[];
+  /** Each bundle read, in bundle order: its domain and the codes its pipe table holds, as a runner lists its entry candidates. */
+  bundles: { domain: string; pipeCodes: ReadonlySet<string> }[];
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
@@ -603,8 +605,8 @@ function bundleName(text: MthdsBundleText, index: number): string {
  * copy of the faulty line and its neighbours, which may hold a prompt, so only its first line is
  * kept, with the line and column it points at.
  */
-function tomlErrorSummary(error: unknown): string {
-  if (!(error instanceof TomlError)) return "the bundle is not valid TOML";
+export function tomlErrorSummary(error: unknown): string {
+  if (!(error instanceof TomlError)) return "it is not valid TOML";
   const summary = error.message.split(/\r?\n/, 1)[0].trim();
   return `${summary} (line ${error.line}, column ${error.column})`;
 }
@@ -622,6 +624,7 @@ export function readMethodDecls(
   let firstDomain: string | null = null;
   let mainPipe: MethodDecls["mainPipe"] = null;
   const mainPipeDeclarations: MethodDecls["mainPipeDeclarations"] = [];
+  const read: MethodDecls["bundles"] = [];
   bundles.forEach((text, index) => {
     const name = bundleName(text, index);
     let root: Record<string, unknown>;
@@ -654,6 +657,7 @@ export function readMethodDecls(
       return;
     }
     firstDomain ??= domain;
+    read.push({ domain, pipeCodes: new Set(Object.keys(root.pipe ?? {})) });
     const declaredPipe = str(root.main_pipe);
     if (declaredPipe !== null) {
       mainPipeDeclarations.push({ ref: declaredPipe, domain });
@@ -695,5 +699,5 @@ export function readMethodDecls(
       }
     }
   });
-  return { domains, firstDomain, mainPipe, mainPipeDeclarations };
+  return { domains, firstDomain, mainPipe, mainPipeDeclarations, bundles: read };
 }

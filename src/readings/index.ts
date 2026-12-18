@@ -6,9 +6,11 @@
 
 export { defaultReadings, routedPath } from "./readings.js";
 export { resolveManifestMainPipe } from "./manifest.js";
+export type { ManifestMainPipe } from "./manifest.js";
 export {
   encodeOutcomeKey,
   privateBindingName,
+  READINGS_MAX_DEPTH,
   READINGS_MAX_SITES,
   siteOfInvocation,
   VALUE_KINDS,

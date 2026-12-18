@@ -6,6 +6,7 @@
 import { describe, expect, it } from "vitest";
 import {
   defaultReadings,
+  READINGS_MAX_DEPTH,
   READINGS_MAX_SITES,
   resolveManifestMainPipe,
 } from "../../../src/readings/index.js";
@@ -25,6 +26,61 @@ const codes = (readings: MethodReadings) =>
 
 const summarize = (domain: string) =>
   `domain = "${domain}"\n[pipe.summarize]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "x @text"\n`;
+
+/** Pipes `l0`…`l<levels>`, each a single-step sequence, or a PipeBatch, running the next. */
+function chain(levels: number, kind: "sequence" | "batch"): string {
+  let text = `domain = "deep"\nmain_pipe = "l0"\n\n`;
+  for (let level = 0; level < levels; level += 1) {
+    text +=
+      kind === "sequence"
+        ? `[pipe.l${level}]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nsteps = [ { pipe = "l${level + 1}", result = "text" } ]\n\n`
+        : `[pipe.l${level}]\ntype = "PipeBatch"\ndescription = "x"\ninputs = { texts = "Text[]" }\noutput = "Text[]"\nbranch_pipe_code = "l${level + 1}"\ninput_list_name = "texts"\ninput_item_name = "texts"\n\n`;
+  }
+  return `${text}[pipe.l${levels}]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { texts = "Text" }\noutput = "Text"\nprompt = "x @texts"\n`;
+}
+
+describe("the cap on depth", () => {
+  for (const kind of ["sequence", "batch"] as const) {
+    it(`reads a chain of a thousand nested ${kind}s up to the cap, well under a second`, () => {
+      const started = performance.now();
+      const readings = defaultReadings({ bundles: [chain(1000, kind)] });
+      expect(performance.now() - started).toBeLessThan(1000);
+      expect(Object.keys(readings.sites)).toHaveLength(READINGS_MAX_DEPTH + 1);
+      const truncated = readings.diagnostics.filter((d) => d.code === "readings-truncated");
+      expect(truncated).toHaveLength(1);
+      expect(truncated[0].message).toContain(`${READINGS_MAX_DEPTH} levels of nesting`);
+      expect(truncated[0].path?.split("/")).toHaveLength(READINGS_MAX_DEPTH + 2);
+      // The pipes below the cap still read, each as a method of its own.
+      expect(Object.keys(readings.pipes)).toHaveLength(1001);
+    });
+  }
+});
+
+describe("linear passes", () => {
+  it("reads nested batches under the default caps well under a second", () => {
+    const started = performance.now();
+    const readings = defaultReadings({ bundles: [chain(READINGS_MAX_DEPTH, "batch")] });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(readings.diagnostics).toEqual([]);
+    expect(readings.sites["deep.l0"].asOneStep?.stage.source).toEqual({
+      from: "derived",
+      rule: "stage.writes-main-output",
+    });
+  });
+
+  it("follows a thread through thousands of batch steps well under a second", () => {
+    const steps =
+      '  { pipe = "summarize", batch_over = "texts", batch_as = "text", result = "texts" },\n'.repeat(
+        4000,
+      );
+    const bundle = `domain = "d"\nmain_pipe = "main"\n[pipe.main]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { texts = "Text[]" }\noutput = "Text[]"\nsteps = [\n${steps}]\n\n${summarize("d").replace('domain = "d"\n', "")}`;
+    const started = performance.now();
+    const readings = defaultReadings({ bundles: [bundle] }, { maxSites: 10_000 });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(readings.diagnostics).toEqual([]);
+    expect(readings.thread).toHaveLength(12_001);
+  });
+});
 
 describe("the cap on sites", () => {
   it("reads a 14-level doubling bundle well under a second, and says it stopped", () => {
@@ -59,19 +115,16 @@ describe("the cap on sites", () => {
     expect(uncapped.diagnostics).toEqual([]);
   });
 
-  it("counts the walks from the pipes the main pipe never runs", () => {
-    // The main pipe runs nothing else; l0's own walk would add 2^13 - 1 sites.
+  it("counts the reads of the pipes the main pipe never runs", () => {
+    // The main pipe runs nothing else; l0…l12 each read as a method of their own.
     const bundle = `${doubling(12, "lone")}\n[pipe.lone]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "x @text"\n`;
-    const started = performance.now();
-    const readings = defaultReadings({ bundles: [bundle] });
-    expect(performance.now() - started).toBeLessThan(1000);
+    const readings = defaultReadings({ bundles: [bundle] }, { maxSites: 4 });
     expect(Object.keys(readings.sites)).toEqual(["deep.lone"]);
     expect(codes(readings)).toEqual(["readings-truncated"]);
     expect(readings.diagnostics[0].path).toBeUndefined();
-    expect(readings.diagnostics[0].message).toContain("main pipe's 1 sites are all kept");
-    // The pipes read before the cap keep their readings; l0, whose walk the cap ended, kept its root's.
-    expect(readings.pipes["deep.lone"].sites).toEqual(["deep.lone"]);
-    expect(readings.pipes["deep.l0"]).toBeDefined();
+    expect(readings.diagnostics[0].message).toContain("main pipe's 1 sites are kept");
+    // The pipes read before the cap keep their readings, the others are left out.
+    expect(Object.keys(readings.pipes)).toEqual(["deep.lone", "deep.l0", "deep.l1", "deep.l2"]);
   });
 
   it("refuses a cap that is not a positive integer", () => {
@@ -91,48 +144,109 @@ describe("a main pipe naming no entry", () => {
     for (const pipe of Object.values(readings.pipes)) expect(pipe.sites).toEqual([]);
   });
 
+  it("reads every pipe of a doubling bundle, each controller alone", () => {
+    const readings = defaultReadings({ bundles: [doubling(14)], mainPipe: null });
+    expect(Object.keys(readings.pipes)).toHaveLength(15);
+    expect(codes(readings)).toEqual(["missing-main-pipe"]);
+    expect(readings.pipes["deep.l0"].stage).toEqual({
+      value: null,
+      source: { from: "derived", rule: "stage.group" },
+    });
+    expect(readings.pipes["deep.l14"].stage).toEqual({
+      value: "drafting",
+      source: { from: "derived", rule: "stage.writes-main-output" },
+    });
+  });
+
   it("is the bundles' own main pipe when undefined", () => {
     expect(defaultReadings({ bundles: [doubling(2)] }).mainPipe).toBe("deep.l0");
   });
 });
 
-describe("resolveManifestMainPipe", () => {
+describe("the main pipe a manifest names", () => {
   const bundles = [summarize("alpha"), summarize("beta")];
+  const manifest = (exports: string, mainPipe = 'main_pipe = "summarize"\n') =>
+    `[package]\n${mainPipe}${exports}`;
+  const ALPHA = '[exports.alpha]\npipes = ["summarize"]\n';
+  const BETA = '[exports.beta]\npipes = ["summarize"]\n';
 
   it("resolves a bare code through the one exporting domain that defines it", () => {
-    const manifest = '[package]\nmain_pipe = "summarize"\n[exports.alpha]\npipes = ["summarize"]\n';
-    expect(resolveManifestMainPipe(manifest, bundles)).toBe("alpha.summarize");
-    const readings = defaultReadings({
-      bundles,
-      mainPipe: resolveManifestMainPipe(manifest, bundles),
+    expect(resolveManifestMainPipe(manifest(ALPHA), bundles)).toEqual({
+      mainPipe: "alpha.summarize",
+      diagnostics: [],
     });
+    const readings = defaultReadings({ bundles, manifest: manifest(ALPHA) });
     expect(readings.mainPipe).toBe("alpha.summarize");
-    expect(codes(readings)).not.toContain("ambiguous-main-pipe");
+    expect(readings.diagnostics).toEqual([]);
   });
 
   it("reads a nested exports table as a dotted domain", () => {
     const nested = [summarize("legal.contracts"), summarize("beta")];
-    const manifest =
-      '[package]\nmain_pipe = "summarize"\n[exports.legal.contracts]\npipes = ["summarize"]\n';
-    expect(resolveManifestMainPipe(manifest, nested)).toBe("legal.contracts.summarize");
+    const text = manifest('[exports.legal.contracts]\npipes = ["summarize"]\n');
+    expect(resolveManifestMainPipe(text, nested).mainPipe).toBe("legal.contracts.summarize");
   });
 
-  it("gives null for a manifest naming no main pipe, or that cannot be read", () => {
-    expect(resolveManifestMainPipe('[package]\naddress = "x"\n', bundles)).toBeNull();
-    expect(resolveManifestMainPipe("", bundles)).toBeNull();
-    expect(resolveManifestMainPipe("[package\n", bundles)).toBeNull();
+  it("reads an exports table nested thousands deep without exhausting the stack", () => {
+    const path = Array.from({ length: 3000 }, () => "a").join(".");
+    const deep = [summarize(path)];
+    const text = manifest(`[exports.${path}]\npipes = ["summarize"]\n`);
+    expect(resolveManifestMainPipe(text, deep).mainPipe).toBe(`${path}.summarize`);
   });
 
-  it("keeps the name as written when the exports do not settle it", () => {
-    expect(resolveManifestMainPipe('[package]\nmain_pipe = "summarize"\n', bundles)).toBe(
-      "summarize",
-    );
-    const both =
-      '[package]\nmain_pipe = "summarize"\n[exports.alpha]\npipes = ["summarize"]\n[exports.beta]\npipes = ["summarize"]\n';
-    expect(resolveManifestMainPipe(both, bundles)).toBe("summarize");
-    expect(resolveManifestMainPipe('[package]\nmain_pipe = "beta.summarize"\n', bundles)).toBe(
-      "beta.summarize",
-    );
+  it("gives no entry for a manifest naming no main pipe", () => {
+    const readings = defaultReadings({ bundles, manifest: manifest(ALPHA, "") });
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.sites).toEqual({});
+    expect(codes(readings)).toEqual(["missing-main-pipe"]);
+    expect(readings.diagnostics[0].message).toContain("METHODS.toml declares no main_pipe");
+  });
+
+  it("gives no entry where a run would be refused, with the runner's reason", () => {
+    const refused: [string, string, readonly string[]][] = [
+      // Several exporting domains define it: ambiguous.
+      [manifest(ALPHA + BETA), "ambiguous-main-pipe", bundles],
+      // The exporting domain does not define it, though another domain does: unresolved.
+      [manifest(ALPHA), "unresolved-pipe-ref", [summarize("beta")]],
+      // No domain exports it: refused, even where one domain alone holds it.
+      [manifest(""), "main-pipe-not-exported", [summarize("beta")]],
+      // A qualified name is no pipe code an export lists.
+      [manifest(ALPHA, 'main_pipe = "alpha.summarize"\n'), "main-pipe-not-exported", bundles],
+      // Two bundles of the exporting domain define it: ambiguous, as two entry candidates.
+      [manifest(ALPHA), "ambiguous-main-pipe", [summarize("alpha"), summarize("alpha")]],
+      [manifest(ALPHA, "main_pipe = 3\n"), "invalid-manifest", bundles],
+      ["[package\n", "invalid-manifest", bundles],
+    ];
+    for (const [text, code, methodBundles] of refused) {
+      const resolved = resolveManifestMainPipe(text, methodBundles);
+      expect(resolved.mainPipe, code).toBeNull();
+      expect(
+        resolved.diagnostics.map((d) => [d.severity, d.code]),
+        code,
+      ).toEqual([["error", code]]);
+      const readings = defaultReadings({ bundles: methodBundles, manifest: text });
+      expect(readings.mainPipe, code).toBeNull();
+      expect(readings.sites, code).toEqual({});
+      expect(codes(readings), code).toContain(code);
+      expect(codes(readings), code).not.toContain("missing-main-pipe");
+    }
+  });
+
+  it("gives way to a main pipe the caller names", () => {
+    const readings = defaultReadings({
+      bundles,
+      manifest: manifest(""),
+      mainPipe: "beta.summarize",
+    });
+    expect(readings.mainPipe).toBe("beta.summarize");
+    expect(readings.diagnostics).toEqual([]);
+  });
+
+  it("never copies the manifest's text into its diagnostic", () => {
+    const text =
+      '[package]\nsecret = "SECRET ONE"\nmain_pipe = = "SECRET TWO"\nx = "SECRET THREE"\n';
+    const [diagnostic] = resolveManifestMainPipe(text, bundles).diagnostics;
+    expect(diagnostic.message).toMatch(/^METHODS\.toml cannot be read: .+ \(line 3, column \d+\)/);
+    expect(diagnostic.message).not.toMatch(/SECRET/);
   });
 });
 

@@ -157,11 +157,17 @@ export interface MethodSource {
   bundles: readonly MthdsBundleText[];
   /**
    * The pipe to read from, `code` or `domain.code`, in place of the bundles' `main_pipe`.
-   * `undefined` reads from the `main_pipe` the bundles declare; `null` names no main pipe, as a
-   * manifest declaring none does, so there are no sites and every pipe reads as the main pipe of
-   * a method of its own. `resolveManifestMainPipe` gives it from a manifest.
+   * `null` names no main pipe, so there are no sites and every pipe reads as the main pipe of a
+   * method of its own. `undefined` reads from the one `manifest` names, else from the
+   * `main_pipe` the bundles declare.
    */
   mainPipe?: string | null;
+  /**
+   * The text of the method's `METHODS.toml`, when it has one. Unless `mainPipe` is given, the
+   * main pipe is the one it names, resolved as a runner resolves it, with no main pipe and a
+   * diagnostic where a run would be refused (`resolveManifestMainPipe`).
+   */
+  manifest?: string;
 }
 
 /** How a reading is bounded. */

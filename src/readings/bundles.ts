@@ -409,32 +409,60 @@ const INDEX_LIKE = /^(?:0|[1-9][0-9]{0,9})$/;
  * first in numeric order; when there is one, the order is read back off the bundle's text, from
  * the inline `outcomes` table of `[pipe.<code>]` or from a `[pipe.<code>.outcomes]` section.
  */
-function outcomeKeysInOrder(keys: string[], code: string, source: string): string[] {
+function outcomeKeysInOrder(keys: string[], code: string, sections: PipeSections): string[] {
   if (!keys.some((key) => INDEX_LIKE.test(key) && Number(key) < 2 ** 32 - 1)) return keys;
-  const written = writtenOutcomeKeys(source, code).filter((key) => keys.includes(key));
+  const written = writtenOutcomeKeys(sections, code).filter((key) => keys.includes(key));
   const ordered = [...new Set(written)];
   return [...ordered, ...keys.filter((key) => !ordered.includes(key))];
 }
 
-const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+/** A `[pipe.<code>]` or `[pipe.<code>.outcomes]` header, the code bare or in double quotes. */
+const PIPE_HEADER = /^\s*\[\s*pipe\s*\.\s*(?:([A-Za-z0-9_-]+)|"([^"]*)")\s*(\.\s*outcomes\s*)?\]/;
+/** Any table header, which ends the section before it. */
+const ANY_HEADER = /^\s*\[/;
 
-/** The lines of a TOML table section, from its header to the next header. */
-function sectionBody(source: string, header: RegExp): string | null {
-  const lines = source.split(/\r?\n/);
-  const start = lines.findIndex((line) => header.test(line));
-  if (start === -1) return null;
-  const end = lines.findIndex((line, index) => index > start && /^\s*\[/.test(line));
-  return lines.slice(start + 1, end === -1 ? undefined : end).join("\n");
+/**
+ * The `[pipe.<code>]` and `[pipe.<code>.outcomes]` sections of one bundle's text, found in one
+ * pass over its lines on the first lookup and kept, so that reading every condition's outcome
+ * keys costs one scan of the bundle rather than one per condition.
+ */
+class PipeSections {
+  private lines: string[] | null = null;
+  /** The first line of each section's header, by `<code>` or `<code>.outcomes`, and the next header's line. */
+  private readonly index = new Map<string, { start: number; end: number }>();
+
+  constructor(private readonly source: string) {}
+
+  /** The lines of a section, from its header to the next header, or `null` when the bundle writes none. */
+  body(code: string, outcomes: boolean): string | null {
+    const lines = this.indexed();
+    const found = this.index.get(outcomes ? `${code}.outcomes` : code);
+    return found === undefined ? null : lines.slice(found.start + 1, found.end).join("\n");
+  }
+
+  private indexed(): string[] {
+    if (this.lines !== null) return this.lines;
+    const lines = this.source.split(/\r?\n/);
+    const headers: number[] = [];
+    lines.forEach((line, number) => {
+      if (ANY_HEADER.test(line)) headers.push(number);
+    });
+    headers.forEach((number, position) => {
+      const header = PIPE_HEADER.exec(lines[number]);
+      if (header === null) return;
+      const key = `${header[1] ?? header[2]}${header[3] === undefined ? "" : ".outcomes"}`;
+      if (!this.index.has(key))
+        this.index.set(key, { start: number, end: headers[position + 1] ?? lines.length });
+    });
+    this.lines = lines;
+    return lines;
+  }
 }
 
-function writtenOutcomeKeys(source: string, code: string): string[] {
-  const name = `(?:${escapeRegExp(code)}|"${escapeRegExp(code)}")`;
-  const section = sectionBody(
-    source,
-    new RegExp(`^\\s*\\[\\s*pipe\\s*\\.\\s*${name}\\s*\\.\\s*outcomes\\s*\\]`),
-  );
+function writtenOutcomeKeys(sections: PipeSections, code: string): string[] {
+  const section = sections.body(code, true);
   if (section !== null) return tableKeys(section, false);
-  const pipeSection = sectionBody(source, new RegExp(`^\\s*\\[\\s*pipe\\s*\\.\\s*${name}\\s*\\]`));
+  const pipeSection = sections.body(code, false);
   if (pipeSection === null) return [];
   const inline = /^\s*outcomes\s*=\s*\{/m.exec(pipeSection);
   return inline === null ? [] : tableKeys(pipeSection.slice(inline.index + inline[0].length), true);
@@ -528,7 +556,7 @@ function readPipe(
   domain: string,
   declared: ReadonlySet<string>,
   diagnostics: ReadingsDiagnostic[],
-  source: string,
+  sections: PipeSections,
 ): PipeDecl | null {
   let type = str(raw.type);
   if (type === null) {
@@ -560,7 +588,7 @@ function readPipe(
   const outcomes: [string, string][] = [];
   if (isPlainObject(raw.outcomes)) {
     const table = raw.outcomes;
-    for (const key of outcomeKeysInOrder(Object.keys(table), code, source)) {
+    for (const key of outcomeKeysInOrder(Object.keys(table), code, sections)) {
       const value = table[key];
       const target = isPlainObject(value) ? str(value.pipe) : str(value);
       if (target !== null) outcomes.push([key, target]);
@@ -673,10 +701,10 @@ export function readMethodDecls(
         decls.concepts.set(code, concept);
       }
     }
-    const source = typeof text === "string" ? text : text.content;
+    const sections = new PipeSections(typeof text === "string" ? text : text.content);
     for (const [code, entry] of Object.entries(root.pipe ?? {})) {
       if (!isPlainObject(entry)) continue;
-      const pipe = readPipe(code, entry, domain, declared, diagnostics, source);
+      const pipe = readPipe(code, entry, domain, declared, diagnostics, sections);
       if (pipe === null) continue;
       const existing = decls.pipes.get(code);
       if (existing === undefined) {

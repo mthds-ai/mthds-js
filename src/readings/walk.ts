@@ -740,9 +740,10 @@ function resolveMainPipe(
 }
 
 /**
- * The pipe the walk starts from: the one named, else the one pipe the bundles' `main_pipe`
- * declarations name, else none, with an error when they name several. A `null` name, such as a
- * manifest naming no main pipe gives, names none: the bundles' own `main_pipe` is not read.
+ * The pipe the walk starts from: the one named, else the pipe of its own domain that the one
+ * bundle declaring a `main_pipe` names, else none, with an error when several bundles declare
+ * one or the one declared is not a pipe of its domain. A `null` name, such as a manifest naming
+ * no main pipe gives, names none: the bundles' own `main_pipe` is not read.
  */
 function entryPipe(
   decls: MethodDecls,
@@ -766,25 +767,30 @@ function entryPipe(
     return null;
   }
   if (named !== undefined) return resolveMainPipe(decls, named, diagnostics, "error");
-  // Each bundle's `main_pipe` names a pipe, a bare code one of the bundle's own domain. Several
-  // naming different pipes give no entry, as a run that names no pipe is refused.
-  const declared = [
-    ...new Set(
-      decls.mainPipeDeclarations.map(({ ref, domain }) =>
-        ref.includes(".") ? ref : `${domain}.${ref}`,
-      ),
-    ),
-  ];
-  if (declared.length > 1) {
+  // A run that names no pipe starts at the one `main_pipe` the bundles declare: several declaring
+  // one give no entry, whatever pipes they name, as the run is refused.
+  const declarations = decls.mainPipeDeclarations;
+  if (declarations.length > 1) {
     diagnostics.push({
       severity: "error",
       code: "ambiguous-main-pipe",
-      message: `several bundles declare a different main_pipe (${declared.join(", ")}); the method has no main pipe, and every pipe reads as the main pipe of a method of its own`,
+      message: `several bundles declare a main_pipe (${declarations.map(({ ref, domain }) => `${domain}.${ref}`).join(", ")}); the method has no main pipe, and every pipe reads as the main pipe of a method of its own`,
     });
     return null;
   }
-  const first = decls.mainPipeDeclarations[0];
-  if (first !== undefined) return resolveMainPipe(decls, first.ref, diagnostics, "warning");
+  const declared = declarations[0];
+  if (declared !== undefined) {
+    // A bundle's `main_pipe` is a bare pipe code, naming a pipe of the bundle's own domain.
+    if (declared.ref.includes(".") || declared.ref.includes("->")) {
+      diagnostics.push({
+        severity: "error",
+        code: "unresolved-pipe-ref",
+        message: `the bundle of domain "${declared.domain}" declares the main_pipe "${declared.ref}", which is not a pipe code; the method has no main pipe`,
+      });
+      return null;
+    }
+    return resolveMainPipe(decls, `${declared.domain}.${declared.ref}`, diagnostics, "error");
+  }
   diagnostics.push({
     severity: "warning",
     code: "missing-main-pipe",

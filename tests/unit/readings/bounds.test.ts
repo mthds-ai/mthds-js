@@ -54,11 +54,11 @@ describe("the cap on depth", () => {
       expect(truncated).toHaveLength(1);
       expect(truncated[0].message).toContain(`${READINGS_MAX_DEPTH} levels of nesting`);
       expect(truncated[0].path?.split("/")).toHaveLength(READINGS_MAX_DEPTH + 2);
-      // The pipes the main pipe runs only past the cap have no reading, and the diagnostic names them.
+      // The pipes the walk did not reach before it stopped have no reading, and the diagnostic names them.
       expect(Object.keys(readings.pipes)).toHaveLength(READINGS_MAX_DEPTH + 1);
       expect(readings.pipes["deep.l201"]).toBeUndefined();
       expect(truncated[0].message).toContain(
-        "the 800 pipes the main pipe runs only past the cap have no reading: deep.l201, deep.l202,",
+        "the 800 pipes the main pipe runs that the walk did not reach before it stopped have no reading: deep.l201, deep.l202,",
       );
       expect(truncated[0].message).toContain("deep.l210, and 790 more");
     });
@@ -278,9 +278,9 @@ describe("a TOML parse error", () => {
   });
 });
 
-describe("a pipe the main pipe runs only past a cap", () => {
+describe("a pipe the walk did not reach before a cap stopped it", () => {
   const lone = `[pipe.lone]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { texts = "Text" }\noutput = "Text"\nprompt = "x @texts"\n`;
-  // A pipe the main pipe never runs, which runs a pipe the main pipe runs only past the cap.
+  // A pipe the main pipe never runs, which runs a pipe the walk did not reach before it stopped.
   const loneSequence = `[pipe.lone_sequence]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { texts = "Text" }\noutput = "Text"\nsteps = [ { pipe = "l203", result = "texts" } ]\n`;
 
   it("has no reading past the cap on depth, and the diagnostic names it", () => {
@@ -296,7 +296,22 @@ describe("a pipe the main pipe runs only past a cap", () => {
     const truncated = readings.diagnostics.filter((d) => d.code === "readings-truncated");
     expect(truncated).toHaveLength(1);
     expect(truncated[0].message).toContain(
-      "the 3 pipes the main pipe runs only past the cap have no reading: deep.l201, deep.l202, deep.l203",
+      "the 3 pipes the main pipe runs that the walk did not reach before it stopped have no reading: deep.l201, deep.l202, deep.l203",
+    );
+  });
+
+  it("names a step after the one that went too deep, though it sits one level below the main pipe", () => {
+    const main = `[pipe.main]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { texts = "Text" }\noutput = "Text"\nsteps = [ { pipe = "l0", result = "texts" }, { pipe = "sibling", result = "texts" } ]\n`;
+    const sibling = lone.replace("[pipe.lone]", "[pipe.sibling]");
+    const bundle = `${chain(203, "sequence").replace('main_pipe = "l0"', 'main_pipe = "main"')}\n${main}\n${sibling}`;
+    const readings = defaultReadings({ bundles: [bundle] });
+    expect(readings.mainPipe).toBe("deep.main");
+    expect(readings.sites["deep.main/step_2"]).toBeUndefined();
+    expect(readings.pipes["deep.sibling"]).toBeUndefined();
+    const truncated = readings.diagnostics.filter((d) => d.code === "readings-truncated");
+    expect(truncated).toHaveLength(1);
+    expect(truncated[0].message).toContain(
+      "the 5 pipes the main pipe runs that the walk did not reach before it stopped have no reading: deep.l200, deep.l201, deep.l202, deep.l203, deep.sibling",
     );
   });
 
@@ -331,7 +346,7 @@ describe("a pipe the main pipe runs only past a cap", () => {
     expect(Object.keys(readings.pipes)).toEqual(["deep.l0", "deep.l1", "deep.l2"]);
     expect(codes(readings)).toEqual(["readings-truncated"]);
     expect(readings.diagnostics[0].message).toContain(
-      "the 1 pipe the main pipe runs only past the cap has no reading: deep.l3",
+      "the 1 pipe the main pipe runs that the walk did not reach before it stopped has no reading: deep.l3",
     );
   });
 
@@ -458,9 +473,43 @@ describe("several bundles declaring a main pipe", () => {
     for (const pipe of Object.values(readings.pipes)) expect(pipe.sites).toEqual([]);
   });
 
-  it("read from the one pipe they all name", () => {
+  it("give no entry and an error even when they name the same pipe", () => {
     const readings = defaultReadings({
-      bundles: [declaring("alpha", "summarize"), declaring("alpha", "alpha.summarize", "other")],
+      bundles: [declaring("alpha", "summarize"), declaring("alpha", "summarize", "other")],
+    });
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.diagnostics).toHaveLength(1);
+    expect(readings.diagnostics[0]).toMatchObject({
+      severity: "error",
+      code: "ambiguous-main-pipe",
+    });
+    expect(readings.diagnostics[0].message).toContain("alpha.summarize, alpha.summarize");
+  });
+
+  it("read the one bundle's main_pipe in its own domain only", () => {
+    // alpha declares summarize, which only beta defines: no entry, never beta.summarize.
+    const alpha = `domain = "alpha"\nmain_pipe = "summarize"\n${summarize("alpha").replace('domain = "alpha"\n', "").replace("summarize]", "other]")}`;
+    const readings = defaultReadings({ bundles: [alpha, summarize("beta")] });
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.diagnostics).toEqual([
+      expect.objectContaining({ severity: "error", code: "unresolved-pipe-ref" }),
+    ]);
+    expect(readings.diagnostics[0].message).toContain('"alpha.summarize"');
+    expect(Object.keys(readings.pipes)).toEqual(["alpha.other", "beta.summarize"]);
+  });
+
+  it("refuse a bundle main_pipe that is not a bare pipe code", () => {
+    const readings = defaultReadings({ bundles: [declaring("alpha", "alpha.summarize")] });
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.diagnostics).toEqual([
+      expect.objectContaining({ severity: "error", code: "unresolved-pipe-ref" }),
+    ]);
+    expect(readings.diagnostics[0].message).toContain("not a pipe code");
+  });
+
+  it("read from the one bundle declaring a main_pipe", () => {
+    const readings = defaultReadings({
+      bundles: [declaring("alpha", "summarize"), summarize("beta")],
     });
     expect(readings.mainPipe).toBe("alpha.summarize");
     expect(codes(readings)).toEqual([]);
@@ -473,5 +522,32 @@ describe("several bundles declaring a main pipe", () => {
     });
     expect(readings.mainPipe).toBe("beta.summarize");
     expect(codes(readings)).toEqual([]);
+  });
+});
+
+describe("outcome keys that read as numbers", () => {
+  it("read in one pass over a bundle of thousands of conditions, well under a second", () => {
+    const count = 2000;
+    const steps = Array.from(
+      { length: count },
+      (_, index) => `  { pipe = "c${index}", result = "flag" },\n`,
+    ).join("");
+    let bundle = `domain = "d"\nmain_pipe = "main"\n[pipe.main]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { flag = "Text" }\noutput = "Text"\nsteps = [\n${steps}]\n`;
+    for (let index = 0; index < count; index += 1)
+      bundle += `[pipe.c${index}]\ntype = "PipeCondition"\ndescription = "x"\ninputs = { flag = "Text" }\noutput = "Text"\nexpression = "flag"\noutcomes = { "3" = "a", "1" = "b", "2" = "a" }\n`;
+    bundle += ["a", "b"]
+      .map(
+        (code) =>
+          `[pipe.${code}]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { flag = "Text" }\noutput = "Text"\nprompt = "x @flag"\n`,
+      )
+      .join("");
+    const started = performance.now();
+    const readings = defaultReadings({ bundles: [bundle] }, { maxSites: 10 * count });
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(codes(readings)).toEqual([]);
+    // The keys keep the order the bundle writes them in, the first naming each group.
+    expect(
+      Object.keys(readings.sites).filter((path) => path.startsWith("d.main/step_2000/")),
+    ).toEqual(["d.main/step_2000/outcome_3", "d.main/step_2000/outcome_1"]);
   });
 });

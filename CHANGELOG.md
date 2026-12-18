@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Added
+
+- **Default readings, `defaultReadings` and `mthds readings`**: the new `mthds/readings` export, also re-exported by `mthds`, computes a method's default readings from its `.mthds` bundles as standard `13.0.0` defines them: each site's and pipe's stage, task, focus and stakes, each method input's role, each value's standing and the subject's thread, every reading stated by a hint or derived by a named rule of the standard, with the rule tables, site paths and value addresses described in `docs/readings.md`. `mthds readings [path] [--main-pipe <ref>]` prints them as JSON for a method directory or a `.mthds` file.
+
 ### Fixed
 
 - **`smol-toml` requires `^1.9.1`**: the runtime dependency that parses `METHODS.toml`, including a remote dependency's manifest, now requires `^1.9.1` instead of `^1.6.0`, so an install can no longer keep an older parser that a malformed manifest could stall.

@@ -1,0 +1,85 @@
+# Default readings
+
+A method's **default readings** say what each of its steps, inputs and values reads as where its intent hints are silent: each step's stage, task, focus and stakes, each method input's role, each value's standing, and the subject's thread. The MTHDS standard defines them, rule by rule, on its "Default Readings" page (`docs/spec/default-readings.md` in the standard), and this package implements the rules the standard pinned at version `13.0.0` (`DEFAULT_READINGS_STANDARD_VERSION`). Every reading carries its source: **stated**, by a hint the method writes, or **derived**, by a named rule of the standard.
+
+The readings are presentation, never validity: no reading makes a method valid or invalid, and a consumer that presents none stays correct. A consumer that presents one presents this one, so a drawing of a method, a view of its runs and a documentation page read it alike.
+
+## The function
+
+```ts
+import { defaultReadings } from "mthds/readings";
+
+const readings = defaultReadings({
+  bundles: [{ name: "bundle.mthds", content: tomlText }],
+  mainPipe: "legal.review_nda", // optional
+});
+```
+
+`defaultReadings` takes the `.mthds` texts of a method's bundles, each a string or `{ name, content }`, and optionally the pipe to read as the main pipe. It reads the method as written, never a structure built from it such as a graph, so it needs no runner and no network. It is pure: `mthds/readings` imports no Node built-in, and the top-level `mthds` barrel re-exports it.
+
+The main pipe is the one named, else the `main_pipe` the bundles declare. With neither, `mainPipe` is `null`, `sites` is empty, and every pipe reads as the main pipe of a method of its own under `pipes`. The function never throws on a method it cannot fully read: what it skips is reported in `diagnostics`, each with a `severity`, a `code`, a `message` and, where it applies, the site `path`.
+
+| Code | What it reports |
+|---|---|
+| `toml-parse-error` | A bundle that is not TOML, which is skipped |
+| `invalid-bundle-shape`, `missing-domain` | A bundle whose shape is not a bundle's, or that names no domain, which is skipped |
+| `invalid-concept-entry`, `invalid-concept-ref` | A concept or a concept reference that cannot be read, which reads as no concept |
+| `unknown-pipe-type` | A pipe that states no type and is no contract-only signature, which is skipped |
+| `duplicate-concept`, `duplicate-pipe` | A second declaration of one code, the first being kept |
+| `missing-main-pipe`, `no-entry-pipe` | No main pipe to read from |
+| `unresolved-pipe-ref` | A pipe reference that names no pipe, which has no site |
+| `cyclic-pipe-ref` | A pipe that already runs at a site above, whose tree ends there |
+| `binding-path-unresolved` | A binding path the declared structures cannot walk, whose result has no concept |
+
+## What it returns
+
+`MethodReadings` holds:
+
+- `standardVersion`: the standard version whose rules gave the readings.
+- `mainPipe`: the main pipe as `domain.code`.
+- `sites`: each site of the tree of pipes the main pipe runs, by site path, with its `stage`, `task`, `focus` and `stakes`, its `pipe` (`null` for a binding step and for a batch written on a step or a branch), its `pipeType` (`BindingStep` for a binding step, `PipeSignature` for a contract-only pipe), its `parent`, the values it `reads` and `writes` by address, and `onThread`. A batch site also carries `asOneStep`, the batch read as one step.
+- `pipes`: each pipe by `domain.code`, with the sites it runs at and, for each key, the reading all its sites share, value and source alike, or `null` where they differ. A pipe the main pipe never runs has no site and reads as the root of a method whose main pipe it is.
+- `inputs`: each method input, in the order the main pipe declares them, with its `role`.
+- `values`: each value by address, with its `concept`, its `kind`, the sites that make it, its `standing` and `onThread`.
+- `thread`: each value on the subject's thread, with the rule that puts it there.
+- `diagnostics`.
+
+Every reading is `{ value, source }`, the source being `{ from: "stated", pipe }` for a pipe's own hint or a slot's role, `{ from: "stated", concept }` for a role the input's concept declares, or `{ from: "derived", rule }`, plus `input` for `role.read-alike`, naming the input whose role it takes. A stage, task or stakes reading may have the value `null`: the rule that applies gives no word.
+
+### Site paths
+
+A site is one place in the tree of pipes the main pipe runs, and its path names it the way a run names its invocations. The root segment is the main pipe's `domain.code`; below it come `step_<n>` for a sequence's step, binding steps counted and a step carrying a dotted `batch_over` taking one number; `branch_<n>` for a parallel's branch; `outcome_<key>` for a condition's outcome group, every outcome that runs one pipe, named by its first key, percent-encoded with upper-case hexadecimal digits (`encodeOutcomeKey`); `default` for the group only `default_outcome` runs; and `item` for the site at which a batch runs the pipe it batches. A run's invocation path maps onto its site by reading each `item_<n>` segment as `item` (`siteOfInvocation`).
+
+### Value addresses
+
+A method input is addressed `input:<name>`, and any other value `<site path>:<name>`, the path being that of the site that makes it: an operator's output, a binding step's result, the list a batch gathers and the value a parallel combines. A batch item is addressed at its batch site under its item name, and a condition's alias at the condition's site. The list a dotted `batch_over` binds is addressed at its batch site under `_bound_` followed by the path with its dots made underscores, such as `_bound_report_items`. The output of a condition whose outcome groups run different pipes is one value, addressed at the condition's site. A value's `kind` says which of these it is: `method-input`, `output`, `binding-result`, `bound-list`, `batch-item`, `gathered-list`, `combined-value` or `alias`.
+
+## The rules
+
+The rule tables are exported as `STAGE_RULES`, `TASK_RULES`, `FOCUS_RULES`, `STAKES_RULES`, `ROLE_RULES`, `STANDING_RULES` and `THREAD_RULES`, grouped in `READING_RULES`, each rule with the word it gives and when it applies, in the order the standard tries them. The rule ids are the standard's:
+
+- **Stage**: `stage.binding-step`, `stage.compose`, `stage.condition-on-verdict`, `stage.condition`, `stage.group`, `stage.verdict-output`, `stage.doc-gen`, `stage.speech-gen`, `stage.search`, `stage.judge`, `stage.reads-reference`, `stage.intake`, `stage.writes-main-output`, `stage.writes-toward-deliverable`, `stage.ai-analysis`, `stage.other`.
+- **Task**: `task.pipe-type`, `task.verdict-output`, `task.choice-output`, `task.reads-image`, `task.prose-output`, `task.rating-output`, `task.summary-output`, `task.text-output`, `task.document-to-structure`, `task.none`.
+- **Focus**: `focus.support`, `focus.judgment`, `focus.standard`, derived from the site's stage, stated or derived.
+- **Stakes**: `stakes.unstated`; stakes are never derived.
+- **Role**: `role.first-file-input`, `role.other-file-input`, `role.non-file-input`, `role.first-input`, `role.other-input`, `role.read-alike`.
+- **Standing**: `standing.method-input`, `standing.main-output`, `standing.taken`, `standing.working-native`, `standing.finding-field`, `standing.file`, `standing.other`.
+- **Thread**: `thread.subject-input`, `thread.derived`.
+
+A word a hint states overrides the derived reading only when it is in its key's vocabulary (`src/protocol/intent_hints.ts`): an unknown word or key states nothing. A field's `part` and `intent` are read as the standard's effective hints, its own merged over those of the concept its `concept_ref` or `item_concept_ref` names, keeping only a word that applies to the field.
+
+### Where the standard is read one way
+
+The standard leaves a few points to the implementation, and this package reads them so:
+
+- **A concept's fields** are those of the structure it declares, else of the one its nearest declared base declares. A native's pinned fields are not counted for the reading rules, though a binding step's walk reads them, so a concept refining `native.Page` has no fields here.
+- **A field written with `choices` and no `type`** is an enumeration field, not a text-valued one, so `title` and `summary` do not apply to it while `verdict` does.
+- **An input's role** is its effective `role`: its slot's hint over the one its concept declares along its refinement chain.
+
+## The command
+
+```bash
+mthds readings [path] [--main-pipe <ref>]
+```
+
+`mthds readings` prints the readings of a method directory, or of one `.mthds` file, as the JSON `MethodReadings` above, for the conformance suite and any tool reading a method. It lists the method tree as `mthds files` does (see [method-tree.md](./method-tree.md)), reads every `.mthds` file in it, the file handed over first, and reads from the main pipe named by `--main-pipe`, else by the manifest's `[package] main_pipe`, else by the bundles. A tree the standard refuses fails with exit code 1 and the refusal's message. See `CLI.md`.

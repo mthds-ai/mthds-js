@@ -315,6 +315,31 @@ mthds files
 mthds files ./methods/my-method/main.mthds --format json
 ```
 
+### `mthds readings`
+
+Print a method's default readings as JSON, as the MTHDS standard defines them: each step's stage, task, focus and stakes, each method input's role, each value's standing and the subject's thread, every reading with its source, stated by a hint or derived by a named rule. The method is read as written, from the `.mthds` files of its method tree, which is listed as `mthds files` lists it; nothing runs. See [docs/readings.md](docs/readings.md) for the JSON's shape.
+
+```bash
+mthds readings [path] [OPTIONS]
+```
+
+| Argument / Option | Type | Required | Default | Description |
+|---|---|---|---|---|
+| `path` | string | no | `.` | Method directory or `.mthds` file, read first when named |
+| `--main-pipe <ref>` | string | no | the manifest's `[package] main_pipe`, else the bundles' `main_pipe` | The pipe to read as the main pipe |
+
+A tree the standard refuses fails with exit code 1 and a message naming what to change. A method the readings cannot fully read is still read, and what was skipped is listed in the JSON's `diagnostics`.
+
+**Examples:**
+
+```bash
+# The readings of the method in this directory
+mthds readings
+
+# The readings of one bundle, from another pipe
+mthds readings ./methods/my-method/main.mthds --main-pipe legal.review_clause
+```
+
 ---
 
 ## Build

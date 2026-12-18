@@ -74,7 +74,20 @@ Every reading is `{ value, source }`, the source being `{ from: "stated", pipe }
 
 ### Site paths
 
-A site is one place in the tree of pipes the main pipe runs, and its path names it the way a run names its invocations. The root segment is the main pipe's `domain.code`; below it come `step_<n>` for a sequence's step, binding steps counted and a step carrying a dotted `batch_over` taking one number; `branch_<n>` for a parallel's branch; `outcome_<key>` for a condition's outcome group, every outcome that runs one pipe, named by its first key, percent-encoded with upper-case hexadecimal digits (`encodeOutcomeKey`); `default` for the group only `default_outcome` runs; and `item` for the site at which a batch runs the pipe it batches. A run's invocation path maps onto its site by reading each `item_<n>` segment as `item` (`siteOfInvocation`).
+A site is one place in the tree of pipes the main pipe runs, and its path names it the way a run names its invocations. The root segment is the main pipe's `domain.code`; below it come `step_<n>` for a sequence's step, binding steps counted and a step carrying a dotted `batch_over` taking one number; `branch_<n>` for a parallel's branch; `outcome_<key>` for a condition's outcome group, every outcome that runs one pipe, named by its first key in the order the method declares them, percent-encoded with upper-case hexadecimal digits (`encodeOutcomeKey`); `default` for the group only `default_outcome` runs; and `item` for the site at which a batch runs the pipe it batches. A run's invocation path maps onto its site by reading each `item_<n>` segment as `item` (`siteOfInvocation`).
+
+### The declared order of outcomes
+
+The first key of an outcome group is the first one the method writes, in whichever way TOML lets it be written: an inline `outcomes` table, a `[pipe.<code>.outcomes]` section, a section per outcome such as `[pipe.<code>.outcomes.9]`, or dotted keys such as `outcomes.9 = "…"`, with any name bare, quoted or spelled with escapes. A parsed table alone does not say it: a JavaScript object lists a key that reads as an array index, such as `9` or `"10"`, before every other key and in numeric order, wherever the method wrote it. `outcomeOrderReader` gives the declared order back, for a consumer that parses the bundle itself and names its own nodes after the sites:
+
+```ts
+import { outcomeOrderReader } from "mthds/readings";
+
+const orderOf = outcomeOrderReader(bundleText);
+const keys = orderOf("route_grade", Object.keys(table.pipe.route_grade.outcomes));
+```
+
+`outcomeOrderReader(content: string): OutcomeOrderReader` takes one bundle's text and returns a function `(pipeCode: string, keys: readonly string[]) => string[]`, which puts a pipe's outcome keys in declared order, a key its `outcomes` table does not hold coming last. It reads the order through the TOML parser rather than by searching the text for a table: it parses the text a second time with every key that reads as an index renamed, so that the parsed table lists its keys as written. The text is parsed again at most once per reader, and only when a pipe's keys hold one JavaScript may have moved, so make one reader per bundle and ask it for every condition. It never throws and reports nothing: the keys of a text that is not TOML come back in the order given.
 
 ### Value addresses
 

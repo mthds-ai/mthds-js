@@ -68,6 +68,7 @@ src/
 │   ├── rules.ts                    # The standard's rule tables and ids, in the order they are tried
 │   ├── walk.ts                     # The sites, values and links of the tree of pipes the main pipe runs, bounded by READINGS_MAX_SITES and READINGS_MAX_DEPTH
 │   ├── manifest.ts                 # resolveManifestMainPipe(): a manifest's main pipe, resolved through its exports as a runner resolves it
+│   ├── outcome-order.ts            # outcomeOrderReader(): a condition's outcome keys in declared order, from any TOML spelling
 │   ├── bundles.ts / concepts.ts    # The bundles as declared; refinement, effective hints, applicability, binding walks
 │   └── types.ts                    # MethodReadings and its parts
 ├── method-tree/                    # The method tree: lister, .gitignore matching, tree paths, case folding, digest, references, file entries — see docs/method-tree.md

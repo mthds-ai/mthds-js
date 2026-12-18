@@ -375,7 +375,7 @@ prompt = "@topic $length"
     });
   });
 
-  it("reads two inputs of one concept that one site reads as alike", () => {
+  it("never reads two text inputs as alike, whatever sites read them", () => {
     const readings = read(`
 domain = "t"
 main_pipe = "make"
@@ -386,9 +386,13 @@ inputs = { topic = "Text", tone = "Text" }
 output = "Text"
 prompt = "@topic $tone"
 `);
+    expect(input(readings, "topic").role.source).toEqual({
+      from: "derived",
+      rule: "role.first-input",
+    });
     expect(input(readings, "tone").role).toEqual({
-      value: "subject",
-      source: { from: "derived", rule: "role.read-alike", input: "topic" },
+      value: "context",
+      source: { from: "derived", rule: "role.other-input" },
     });
   });
 });
@@ -1064,6 +1068,212 @@ prompt = "@kind $lang"
     expect(readings.sites["t.main/step_1/outcome_bug"].reads).toEqual(["t.main/step_1:kind"]);
     expect(readings.sites["t.main/step_2"].reads).toEqual(["t.main/step_1:kind", "input:lang"]);
     expect(readings.sites["t.main/step_2"].onThread).toBe(true);
+  });
+});
+
+describe("the settled gaps", () => {
+  it("numbers the private names a sequence's dotted batch_over steps take", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[concept.Catalog]
+description = "A catalog"
+[concept.Catalog.structure]
+pages = { type = "list", item_type = "concept", item_concept_ref = "native.Page", description = "Pages" }
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { catalog = "Catalog" }
+output = "Text[]"
+steps = [
+  { pipe = "look", batch_over = "catalog.pages", batch_as = "page", result = "first" },
+  { pipe = "look", batch_over = "catalog.pages", batch_as = "page", result = "second" },
+  { pipe = "inner", result = "third" },
+]
+[pipe.inner]
+type = "PipeSequence"
+description = "Inner"
+inputs = { catalog = "Catalog" }
+output = "Text[]"
+steps = [{ pipe = "look", batch_over = "catalog.pages", batch_as = "page", result = "fourth" }]
+[pipe.look]
+type = "PipeLLM"
+description = "Look"
+inputs = { page = "Page" }
+output = "Text"
+prompt = "@page"
+`);
+    const bound = Object.values(readings.values).filter((value) => value.kind === "bound-list");
+    expect(bound.map((value) => value.address)).toEqual([
+      "t.main/step_1:_bound_catalog_pages",
+      "t.main/step_2:_bound_catalog_pages_2",
+      // Another sequence's steps take their names afresh.
+      "t.main/step_3/step_1:_bound_catalog_pages",
+    ]);
+    expect(bound[0].concept).toBe("native.Page");
+  });
+
+  it("counts a native's pinned fields, inherited by a refinement, without making a structure of the method's own", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[concept.Scan]
+description = "A scanned page"
+refines = "Page"
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { doc = "Document" }
+output = "Text"
+steps = [
+  { pipe = "read", result = "scan" },
+  { from = "scan.page_view.caption", result = "caption" },
+  { pipe = "say", result = "out" },
+]
+[pipe.read]
+type = "PipeLLM"
+description = "Read"
+inputs = { doc = "Document" }
+output = "Scan"
+prompt = "@doc"
+[pipe.say]
+type = "PipeLLM"
+description = "Say"
+inputs = { caption = "Text" }
+output = "Text"
+prompt = "@caption"
+`);
+    expect(valueNamed(readings, "caption").concept).toBe("native.Text");
+    expect(site(readings, "read").task.source).toEqual({ from: "derived", rule: "task.none" });
+  });
+
+  it("reads an enumeration field as of no value class: verdict applies, summary does not", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[concept.Call]
+description = "A call"
+[concept.Call.structure]
+call = { description = "The call", choices = ["go", "stop"], hints = { part = "summary", intent = "prose" } }
+[concept.Gate]
+description = "A gate"
+[concept.Gate.structure]
+gate = { description = "The gate", choices = ["go", "stop"], hints = { part = "verdict" } }
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { topic = "Text" }
+output = "Text"
+steps = [{ pipe = "call", result = "call" }, { pipe = "gate", result = "gate" }, { pipe = "say", result = "out" }]
+[pipe.call]
+type = "PipeLLM"
+description = "Call"
+inputs = { topic = "Text" }
+output = "Call"
+prompt = "@topic"
+[pipe.gate]
+type = "PipeLLM"
+description = "Gate"
+inputs = { topic = "Text" }
+output = "Gate"
+prompt = "@topic"
+[pipe.say]
+type = "PipeLLM"
+description = "Say"
+inputs = { call = "Call", gate = "Gate" }
+output = "Text"
+prompt = "@call @gate"
+`);
+    expect(site(readings, "call").task.source).toEqual({ from: "derived", rule: "task.none" });
+    expect(valueNamed(readings, "call").standing.source).toEqual({
+      from: "derived",
+      rule: "standing.other",
+    });
+    expect(site(readings, "gate").task.source).toEqual({
+      from: "derived",
+      rule: "task.verdict-output",
+    });
+  });
+
+  it("reads a role a concept declares as stated, by the concept", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[concept.Playbook]
+description = "A playbook"
+refines = "Document"
+hints = { role = "reference" }
+[concept.TeamPlaybook]
+description = "A team's playbook"
+refines = "t.Playbook"
+[pipe.main]
+type = "PipeLLM"
+description = "Main"
+inputs = { doc = "Document", playbook = "TeamPlaybook", rules = { concept = "Playbook", hints = { role = "setting" } } }
+output = "Text"
+prompt = "@doc @playbook @rules"
+`);
+    expect(input(readings, "playbook").role).toEqual({
+      value: "reference",
+      source: { from: "stated", concept: "t.Playbook" },
+    });
+    expect(input(readings, "rules").role).toEqual({
+      value: "setting",
+      source: { from: "stated", pipe: "t.main" },
+    });
+    expect(input(readings, "doc").role.source).toEqual({
+      from: "derived",
+      rule: "role.first-file-input",
+    });
+  });
+
+  it("reads the list a batch written on a step batches over at its site, and the items at its item site", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { photos = "Image[]" }
+output = "Text[]"
+steps = [{ pipe = "look", batch_over = "photos", batch_as = "photo", result = "notes" }]
+[pipe.look]
+type = "PipeLLM"
+description = "Look"
+inputs = { photo = "Image" }
+output = "Text"
+prompt = "@photo"
+`);
+    expect(readings.sites["t.main/step_1"].reads).toEqual(["input:photos"]);
+    expect(readings.sites["t.main/step_1"].onThread).toBe(true);
+    expect(readings.sites["t.main/step_1/item"].reads).toEqual(["t.main/step_1:photo"]);
+  });
+
+  it("counts a plain batch site as no reader for read-alike: its items count through the sites that read them", () => {
+    const readings = read(`
+domain = "t"
+main_pipe = "main"
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { pictures = "Image[]", pages = "Image[]" }
+output = "Text[]"
+steps = [
+  { pipe = "look", batch_over = "pictures", batch_as = "picture", result = "a" },
+  { pipe = "look", batch_over = "pages", batch_as = "picture", result = "b" },
+]
+[pipe.look]
+type = "PipeLLM"
+description = "Look"
+inputs = { picture = "Image" }
+output = "Text"
+prompt = "@picture"
+`);
+    // pictures is read item by item at step_1/item, pages at step_2/item: different sites.
+    expect(input(readings, "pages").role.source).toEqual({
+      from: "derived",
+      rule: "role.other-file-input",
+    });
   });
 });
 

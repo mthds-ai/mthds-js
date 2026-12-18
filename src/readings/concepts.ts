@@ -132,6 +132,11 @@ export class ConceptKnowledge {
     return this.chain(ref).some((link) => ConceptKnowledge.is(link, ...codes));
   }
 
+  /** Whether a concept is a native or its refinement chain reaches one. */
+  private reachesAnyNative(ref: string): boolean {
+    return this.chain(ref).some((link) => link.startsWith(`${NATIVE_DOMAIN}.`));
+  }
+
   /** A concept's hints, a nearer declaration along its refinement chain winning key by key. */
   hints(ref: string | null): Record<string, string> {
     const hints: Record<string, string> = {};
@@ -145,22 +150,11 @@ export class ConceptKnowledge {
   }
 
   /**
-   * A concept's effective fields, as the readings' rules read them: those of the structure it
-   * declares, else of the one its nearest structured base declares. A native's pinned fields
-   * are not counted, so a concept refining `native.Document` with no structure of its own has no
-   * fields here (docs/readings.md, "Where the standard is read one way").
+   * A concept's effective fields: those of the structure it declares, else of the one its
+   * nearest structured base declares; for a native, and a concept refining one, its pinned
+   * definition's, which carry no hints.
    */
   fields(ref: string | null): readonly FieldDecl[] {
-    for (const link of this.chain(ref)) {
-      if (link.startsWith(`${NATIVE_DOMAIN}.`)) return [];
-      const structure = this.declared(link)?.structure;
-      if (structure) return structure;
-    }
-    return [];
-  }
-
-  /** The fields a binding walk reads: the effective fields, or the pinned definition of the native the chain reaches. */
-  private walkFields(ref: string): readonly FieldDecl[] {
     for (const link of this.chain(ref)) {
       if (link.startsWith(`${NATIVE_DOMAIN}.`))
         return NATIVE_FIELDS[link.slice(NATIVE_DOMAIN.length + 1)] ?? [];
@@ -190,7 +184,8 @@ export class ConceptKnowledge {
 
   /** The fields of a concept whose effective `part` or `intent` is one of `words`, in declaration order. */
   fieldsWithHint(ref: string | null, key: "part" | "intent", ...words: string[]): string[] {
-    if (ref === null || ref.startsWith(`${NATIVE_DOMAIN}.`)) return [];
+    // A native's pinned fields, and those a refinement of one inherits, carry no hints.
+    if (ref === null || this.reachesAnyNative(ref)) return [];
     return this.fields(ref)
       .filter((fieldDecl) => {
         const word = this.fieldHints(fieldDecl)[key];
@@ -215,8 +210,7 @@ export class ConceptKnowledge {
 
   /** A structure of the method's own: a concept outside the native domain that reaches no native concept and has at least one field. */
   isStructure(ref: string | null): boolean {
-    if (ref === null || ref.startsWith(`${NATIVE_DOMAIN}.`)) return false;
-    if (this.chain(ref).some((link) => link.startsWith(`${NATIVE_DOMAIN}.`))) return false;
+    if (ref === null || this.reachesAnyNative(ref)) return false;
     return this.fields(ref).length > 0;
   }
 
@@ -294,7 +288,7 @@ export class ConceptKnowledge {
     let leaf = false;
     for (const segment of path.split(".").slice(1)) {
       if (current === null || leaf || this.reaches(current, ...SINGLE_VALUE_NATIVES)) return null;
-      const found = this.walkFields(current).find((candidate) => candidate.name === segment);
+      const found = this.fields(current).find((candidate) => candidate.name === segment);
       if (found === undefined) return null;
       if (
         (found.type === "concept" || (found.type === "list" && found.itemType === "concept")) &&

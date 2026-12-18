@@ -217,7 +217,9 @@ class Reader {
     for (const input of inputs) {
       const slot = this.declaredInputs.get(input.name);
       const signature = [...(readers.get(input.value) ?? [])].sort().join("\u0000");
+      // Only file-valued inputs that state no effective role, read by at least one site, are read alike.
       if (!slot || signature === "" || input.role.source.from === "stated") continue;
+      if (!this.concepts.isFileValued(slot.concept)) continue;
       const key = [slot.concept, multiplicityKey(slot.multiplicity), signature].join("\u0001");
       groups.set(key, [...(groups.get(key) ?? []), input]);
     }

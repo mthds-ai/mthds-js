@@ -52,7 +52,7 @@ A site is one place in the tree of pipes the main pipe runs, and its path names 
 
 ### Value addresses
 
-A method input is addressed `input:<name>`, and any other value `<site path>:<name>`, the path being that of the site that makes it: an operator's output, a binding step's result, the list a batch gathers and the value a parallel combines. A batch item is addressed at its batch site under its item name, and a condition's alias at the condition's site. The list a dotted `batch_over` binds is addressed at its batch site under `_bound_` followed by the path with its dots made underscores, such as `_bound_report_items`. The output of a condition whose outcome groups run different pipes is one value, addressed at the condition's site. A value's `kind` says which of these it is: `method-input`, `output`, `binding-result`, `bound-list`, `batch-item`, `gathered-list`, `combined-value` or `alias`.
+A method input is addressed `input:<name>`, and any other value `<site path>:<name>`, the path being that of the site that makes it: an operator's output, a binding step's result, the list a batch gathers and the value a parallel combines. A batch item is addressed at its batch site under its item name, and a condition's alias at the condition's site. The list a dotted `batch_over` binds is addressed at its batch site under its private name, `_bound_` followed by the path with its dots made underscores, such as `_bound_report_items`, then `_2`, `_3` and so on when an earlier step of the same sequence took that name (`privateBindingName`). The output of a condition whose outcome groups run different pipes is one value, addressed at the condition's site. A value's `kind` says which of these it is: `method-input`, `output`, `binding-result`, `bound-list`, `batch-item`, `gathered-list`, `combined-value` or `alias`.
 
 ## The rules
 
@@ -68,13 +68,13 @@ The rule tables are exported as `STAGE_RULES`, `TASK_RULES`, `FOCUS_RULES`, `STA
 
 A word a hint states overrides the derived reading only when it is in its key's vocabulary (`src/protocol/intent_hints.ts`): an unknown word or key states nothing. A field's `part` and `intent` are read as the standard's effective hints, its own merged over those of the concept its `concept_ref` or `item_concept_ref` names, keeping only a word that applies to the field.
 
-### Where the standard is read one way
+### Points worth knowing
 
-The standard leaves a few points to the implementation, and this package reads them so:
-
-- **A concept's fields** are those of the structure it declares, else of the one its nearest declared base declares. A native's pinned fields are not counted for the reading rules, though a binding step's walk reads them, so a concept refining `native.Page` has no fields here.
-- **A field written with `choices` and no `type`** is an enumeration field, not a text-valued one, so `title` and `summary` do not apply to it while `verdict` does.
-- **An input's role** is its effective `role`: its slot's hint over the one its concept declares along its refinement chain.
+- **A concept's fields** include a native's pinned fields, which a concept refining that native inherits. They carry no hints, so no rule reads a `part` or an `intent` from them, and they never make a concept a structure of the method's own.
+- **A field written with `choices` and no `type`** is an enumeration field, of no value class: `verdict` applies to it, while `title`, `summary`, `metric` and every `intent` word do not.
+- **An input's role is stated** when its slot states one or its concept declares one along its refinement chain, the slot's own winning; the source then names the pipe or the concept.
+- **Inputs read alike** are file-valued inputs only: two text inputs read by one step keep the roles their positions give them.
+- **A batch written on a step or a branch** reads the list it batches over, and its `item` site reads the batch items. For the read-alike rule, though, a batch site over a plain `batch_over` reads nothing: the items count through the sites that read them.
 
 ## The command
 

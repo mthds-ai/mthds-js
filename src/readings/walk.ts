@@ -104,6 +104,18 @@ export function siteOfInvocation(invocationPath: string): string {
     .join("/");
 }
 
+/**
+ * The private name a dotted `batch_over` binds its list under: `_bound_` and the path with each
+ * `.` written `_`, followed by `_2`, `_3`, … when an earlier step of the same sequence took it.
+ */
+export function privateBindingName(path: string, taken: Set<string>): string {
+  const base = `_bound_${path.replaceAll(".", "_")}`;
+  let name = base;
+  for (let suffix = 2; taken.has(name); suffix += 1) name = `${base}_${suffix}`;
+  taken.add(name);
+  return name;
+}
+
 /** An outcome key percent-encoded: every UTF-8 byte outside `A-Z a-z 0-9 - . _ ~` as `%XX`, upper-case. */
 export function encodeOutcomeKey(key: string): string {
   let encoded = "";
@@ -264,6 +276,7 @@ class Walker {
             pipe.output?.concept ?? null,
             scope,
             resultName,
+            new Set(),
           );
       }
     } finally {
@@ -277,6 +290,7 @@ class Walker {
     path: string,
     parent: string,
     scope: Scope,
+    privateNames: Set<string>,
   ): Walked {
     if (sub.batch === null) return this.walkPipe(sub.pipe, domain, path, parent, scope, sub.result);
     // A step or a branch carrying `batch_over` is a batch site of its own, with no pipe; the pipe it batches runs below it.
@@ -299,11 +313,14 @@ class Walker {
       batched?.output?.concept ?? null,
       scope,
       sub.result,
+      privateNames,
     );
   }
 
   private sequence(site: WalkSite, pipe: PipeDecl, scope: Scope): Walked {
     let last: string | null = null;
+    // The private names its steps carrying a dotted `batch_over` have taken.
+    const privateNames = new Set<string>();
     pipe.steps.forEach((step, index) => {
       const path = `${site.path}/step_${index + 1}`;
       if (step.kind === "binding") {
@@ -337,7 +354,7 @@ class Walker {
         last = bound;
         return;
       }
-      const result = this.subPipe(step, pipe.domain, path, site.path, scope);
+      const result = this.subPipe(step, pipe.domain, path, site.path, scope, privateNames);
       if (result === null) return;
       if (result.output !== null) {
         if (step.result !== null) scope.set(step.result, { address: result.output });
@@ -356,6 +373,7 @@ class Walker {
     resultName: string | null,
   ): Walked {
     const results: { sub: SubPipeDecl; output: string | null }[] = [];
+    const privateNames = new Set<string>();
     pipe.branches.forEach((sub, index) => {
       const result = this.subPipe(
         sub,
@@ -363,6 +381,7 @@ class Walker {
         `${site.path}/branch_${index + 1}`,
         site.path,
         new Map(scope),
+        privateNames,
       );
       if (result !== null) results.push({ sub, output: result.output });
     });
@@ -482,9 +501,11 @@ class Walker {
     gatheredConcept: string | null,
     scope: Scope,
     resultName: string | null,
+    privateNames: Set<string>,
   ): Walked {
-    // The list it runs over. A dotted `batch_over` reads the value at the root of its path and
-    // binds the list the path reaches, under a private name, as a value of its own.
+    // The list it runs over. A batch written on a step or a branch reads it: under a plain
+    // `batch_over`, the value held under that name; under a dotted one, the value at the root of
+    // its path, binding the list the path reaches under a private name, as a value of its own.
     let list: string | null = null;
     let itemConcept: string | null = null;
     if (listName !== null) {
@@ -494,7 +515,7 @@ class Walker {
         site.dottedRoot = root;
         site.reads.push({ name: rootName, address: root });
         itemConcept = this.concepts.walkPath(this.values.get(root)?.concept ?? null, listName);
-        const privateName = `_bound_${listName.replaceAll(".", "_")}`;
+        const privateName = privateBindingName(listName, privateNames);
         list = this.mint(
           `${site.path}:${privateName}`,
           privateName,
@@ -504,6 +525,7 @@ class Walker {
         );
         this.links.push({ kind: "dotted_bind", from: root, to: list });
       } else {
+        if (site.pipe === null) site.reads.push({ name: rootName, address: root });
         itemConcept = this.values.get(root)?.concept ?? null;
         list = root;
       }

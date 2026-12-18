@@ -5,7 +5,7 @@
  */
 
 export { defaultReadings, routedPath } from "./readings.js";
-export { encodeOutcomeKey, siteOfInvocation, VALUE_KINDS } from "./walk.js";
+export { encodeOutcomeKey, privateBindingName, siteOfInvocation, VALUE_KINDS } from "./walk.js";
 export type { ValueKind } from "./walk.js";
 export {
   DEFAULT_READINGS_STANDARD_VERSION,

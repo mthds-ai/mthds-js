@@ -90,30 +90,36 @@ export function manifestMainPipe(manifestToml: string, decls: MethodDecls): Mani
       "main-pipe-not-exported",
       `${MANIFEST} declares the main_pipe "${mainPipe}", which no domain exports under [exports]; the method has no main pipe`,
     );
-  const defining = decls.bundles.filter(
-    (bundle) => exporting.includes(bundle.domain) && bundle.pipeCodes.has(mainPipe),
+  // Domains, not bundles: a signature and its definition in two bundles of one domain are one pipe,
+  // which `readMethodDecls` reads from the definition.
+  const definingDomains = new Set(
+    decls.bundles
+      .filter((bundle) => exporting.includes(bundle.domain) && bundle.pipeCodes.has(mainPipe))
+      .map((bundle) => bundle.domain),
   );
-  if (defining.length === 0)
+  const [domain] = definingDomains;
+  if (domain === undefined)
     return noEntry(
       "error",
       "unresolved-pipe-ref",
       `${MANIFEST} declares the main_pipe "${mainPipe}", exported by ${exporting.join(", ")}, which no bundle defines in that domain; the method has no main pipe`,
     );
-  if (defining.length > 1)
+  if (definingDomains.size > 1)
     return noEntry(
       "error",
       "ambiguous-main-pipe",
-      `${MANIFEST} declares the main_pipe "${mainPipe}", which several bundles define (${defining.map((bundle) => `${bundle.domain}.${mainPipe}`).join(", ")}); the method has no main pipe`,
+      `${MANIFEST} declares the main_pipe "${mainPipe}", which bundles of several domains exporting it define (${[...definingDomains].map((defining) => `${defining}.${mainPipe}`).join(", ")}); the method has no main pipe`,
     );
-  return { mainPipe: `${defining[0].domain}.${mainPipe}`, diagnostics: [] };
+  return { mainPipe: `${domain}.${mainPipe}`, diagnostics: [] };
 }
 
 /**
  * The main pipe a manifest names, resolved as a runner resolves it: among the domains whose
- * `[exports.<domain>] pipes` list the `main_pipe` code, the one bundle defining it gives
- * `domain.code`. Where a run would be refused, because the manifest cannot be read, names no
- * main pipe, or names one that no domain exports, that no exporting domain defines or that
- * several bundles define, `mainPipe` is `null` and a diagnostic says why.
+ * `[exports.<domain>] pipes` list the `main_pipe` code, the one domain whose bundles define it
+ * gives `domain.code`, a signature in one bundle and its definition in another being one pipe.
+ * Where a run would be refused, because the manifest cannot be read, names no main pipe, or
+ * names one that no domain exports, that no exporting domain defines or that several of them
+ * define, `mainPipe` is `null` and a diagnostic says why.
  *
  * `defaultReadings({ bundles, manifest })` resolves the main pipe this way by itself; call this
  * to know the main pipe without the readings.

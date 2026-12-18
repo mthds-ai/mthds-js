@@ -152,9 +152,9 @@ export type MthdsBundleText = string | { name: string; content: string };
 export interface MethodSource {
   /**
    * The `.mthds` texts of the method's bundles. Order matters: on a duplicate concept or pipe
-   * the first bundle wins. With no manifest, the main pipe is the `main_pipe` of the one bundle
-   * declaring one, a pipe of that bundle's domain; several bundles declaring one give no main pipe
-   * and an error.
+   * the first bundle wins, except that a pipe's definition wins over its signature. With no
+   * manifest, the main pipe is the `main_pipe` of the one bundle declaring one, a pipe of that
+   * bundle's domain; several bundles declaring one give no main pipe and an error.
    */
   bundles: readonly MthdsBundleText[];
   /**

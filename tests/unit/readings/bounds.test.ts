@@ -181,9 +181,9 @@ describe("the main pipe a manifest names", () => {
   /** The pipe declared without an implementation, as a bundle of contracts declares it. */
   const signature = (domain: string, input = "text") =>
     `domain = "${domain}"\n[pipe.summarize]\ndescription = "x"\ninputs = { ${input} = "Text" }\noutput = "Text"\n`;
-  /** The pipe defined as a sequence of one step, so that its definition has a site a signature has not. */
+  /** The pipe defined as a sequence of one step, the site of which tells this definition from a signature and from `summarize`. */
   const sequence = (domain: string) =>
-    `domain = "${domain}"\n[pipe.summarize]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nsteps = [ { pipe = "write", result = "text" } ]\n`;
+    `domain = "${domain}"\n[pipe.summarize]\ntype = "PipeSequence"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nsteps = [ { pipe = "write", result = "text" } ]\n[pipe.write]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "x @text"\n`;
 
   it("resolves a bare code through the one exporting domain that defines it", () => {
     expect(resolveManifestMainPipe(manifest(ALPHA), bundles)).toEqual({
@@ -255,11 +255,10 @@ describe("the main pipe a manifest names", () => {
   });
 
   it("takes a signature and its definition in one domain as one main pipe, read from the definition", () => {
-    const definition = `${sequence("alpha")}\n[pipe.write]\ntype = "PipeLLM"\ndescription = "x"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "x @text"\n`;
     for (const split of [
-      [signature("alpha"), definition],
-      [definition, signature("alpha")],
-      [signature("alpha"), definition, summarize("beta")],
+      [signature("alpha"), sequence("alpha")],
+      [sequence("alpha"), signature("alpha")],
+      [signature("alpha"), sequence("alpha"), summarize("beta")],
     ]) {
       expect(resolveManifestMainPipe(manifest(ALPHA), split)).toEqual({
         mainPipe: "alpha.summarize",

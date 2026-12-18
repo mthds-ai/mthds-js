@@ -9,6 +9,8 @@
 
 import { parse as parseToml, TomlError } from "smol-toml";
 
+import { outcomeOrderReader } from "./outcome-order.js";
+import type { OutcomeOrderReader } from "./outcome-order.js";
 import type { MthdsBundleText, ReadingsDiagnostic } from "./types.js";
 
 export const NATIVE_DOMAIN = "native";
@@ -400,145 +402,6 @@ function readBranches(
   return branches;
 }
 
-/** A key a JavaScript object orders before every other, whatever order the TOML wrote it in. */
-const INDEX_LIKE = /^(?:0|[1-9][0-9]{0,9})$/;
-
-/**
- * A condition's outcome keys in the order its bundle writes them. A parsed table keeps the
- * written order except for keys that read as array indices, which a JavaScript object puts
- * first in numeric order; when there is one, the order is read back off the bundle's text, from
- * the inline `outcomes` table of `[pipe.<code>]` or from a `[pipe.<code>.outcomes]` section.
- */
-function outcomeKeysInOrder(keys: string[], code: string, sections: PipeSections): string[] {
-  if (!keys.some((key) => INDEX_LIKE.test(key) && Number(key) < 2 ** 32 - 1)) return keys;
-  const written = writtenOutcomeKeys(sections, code).filter((key) => keys.includes(key));
-  const ordered = [...new Set(written)];
-  return [...ordered, ...keys.filter((key) => !ordered.includes(key))];
-}
-
-/** A `[pipe.<code>]` or `[pipe.<code>.outcomes]` header, the code bare or in double quotes. */
-const PIPE_HEADER = /^\s*\[\s*pipe\s*\.\s*(?:([A-Za-z0-9_-]+)|"([^"]*)")\s*(\.\s*outcomes\s*)?\]/;
-/** Any table header, which ends the section before it. */
-const ANY_HEADER = /^\s*\[/;
-
-/**
- * The `[pipe.<code>]` and `[pipe.<code>.outcomes]` sections of one bundle's text, found in one
- * pass over its lines on the first lookup and kept, so that reading every condition's outcome
- * keys costs one scan of the bundle rather than one per condition.
- */
-class PipeSections {
-  private lines: string[] | null = null;
-  /** The first line of each section's header, by `<code>` or `<code>.outcomes`, and the next header's line. */
-  private readonly index = new Map<string, { start: number; end: number }>();
-
-  constructor(private readonly source: string) {}
-
-  /** The lines of a section, from its header to the next header, or `null` when the bundle writes none. */
-  body(code: string, outcomes: boolean): string | null {
-    const lines = this.indexed();
-    const found = this.index.get(outcomes ? `${code}.outcomes` : code);
-    return found === undefined ? null : lines.slice(found.start + 1, found.end).join("\n");
-  }
-
-  private indexed(): string[] {
-    if (this.lines !== null) return this.lines;
-    const lines = this.source.split(/\r?\n/);
-    const headers: number[] = [];
-    lines.forEach((line, number) => {
-      if (ANY_HEADER.test(line)) headers.push(number);
-    });
-    headers.forEach((number, position) => {
-      const header = PIPE_HEADER.exec(lines[number]);
-      if (header === null) return;
-      const key = `${header[1] ?? header[2]}${header[3] === undefined ? "" : ".outcomes"}`;
-      if (!this.index.has(key))
-        this.index.set(key, { start: number, end: headers[position + 1] ?? lines.length });
-    });
-    this.lines = lines;
-    return lines;
-  }
-}
-
-function writtenOutcomeKeys(sections: PipeSections, code: string): string[] {
-  const section = sections.body(code, true);
-  if (section !== null) return tableKeys(section, false);
-  const pipeSection = sections.body(code, false);
-  if (pipeSection === null) return [];
-  const inline = /^\s*outcomes\s*=\s*\{/m.exec(pipeSection);
-  return inline === null ? [] : tableKeys(pipeSection.slice(inline.index + inline[0].length), true);
-}
-
-/**
- * The keys of a TOML table's body in written order: the keys of a section's lines, or of an
- * inline table's entries (its opening brace already read), strings and comments skipped.
- */
-function tableKeys(body: string, inline: boolean): string[] {
-  const keys: string[] = [];
-  let depth = 0;
-  let expectKey = true;
-  let i = 0;
-  const readString = (quote: string): string => {
-    let value = "";
-    i += 1;
-    while (i < body.length && body[i] !== quote) {
-      if (quote === '"' && body[i] === "\\" && i + 1 < body.length) {
-        value += body[i] + body[i + 1];
-        i += 2;
-        continue;
-      }
-      value += body[i];
-      i += 1;
-    }
-    i += 1;
-    if (quote !== '"') return value;
-    try {
-      return JSON.parse(`"${value}"`) as string;
-    } catch {
-      return value;
-    }
-  };
-  while (i < body.length) {
-    const char = body[i];
-    if (char === "#") {
-      while (i < body.length && body[i] !== "\n") i += 1;
-      continue;
-    }
-    if (char === "\n") {
-      if (!inline && depth === 0) expectKey = true;
-      i += 1;
-      continue;
-    }
-    if (/\s/.test(char)) {
-      i += 1;
-      continue;
-    }
-    if (expectKey && depth === 0) {
-      let key: string;
-      if (char === '"' || char === "'") key = readString(char);
-      else {
-        const bare = /^[A-Za-z0-9_-]+/.exec(body.slice(i));
-        if (bare === null) return keys;
-        key = bare[0];
-        i += key.length;
-      }
-      keys.push(key);
-      expectKey = false;
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      readString(char);
-      continue;
-    }
-    if (char === "{" || char === "[") depth += 1;
-    else if (char === "}" || char === "]") {
-      if (depth === 0 && inline && char === "}") return keys;
-      depth -= 1;
-    } else if (char === "," && depth === 0 && inline) expectKey = true;
-    i += 1;
-  }
-  return keys;
-}
-
 /** The keys a pipe declared without an implementation may carry. */
 const SIGNATURE_KEYS = new Set([
   "description",
@@ -556,7 +419,7 @@ function readPipe(
   domain: string,
   declared: ReadonlySet<string>,
   diagnostics: ReadingsDiagnostic[],
-  sections: PipeSections,
+  outcomeOrder: OutcomeOrderReader,
 ): PipeDecl | null {
   let type = str(raw.type);
   if (type === null) {
@@ -588,7 +451,7 @@ function readPipe(
   const outcomes: [string, string][] = [];
   if (isPlainObject(raw.outcomes)) {
     const table = raw.outcomes;
-    for (const key of outcomeKeysInOrder(Object.keys(table), code, sections)) {
+    for (const key of outcomeOrder(code, Object.keys(table))) {
       const value = table[key];
       const target = isPlainObject(value) ? str(value.pipe) : str(value);
       if (target !== null) outcomes.push([key, target]);
@@ -701,10 +564,10 @@ export function readMethodDecls(
         decls.concepts.set(code, concept);
       }
     }
-    const sections = new PipeSections(typeof text === "string" ? text : text.content);
+    const outcomeOrder = outcomeOrderReader(typeof text === "string" ? text : text.content);
     for (const [code, entry] of Object.entries(root.pipe ?? {})) {
       if (!isPlainObject(entry)) continue;
-      const pipe = readPipe(code, entry, domain, declared, diagnostics, sections);
+      const pipe = readPipe(code, entry, domain, declared, diagnostics, outcomeOrder);
       if (pipe === null) continue;
       const existing = decls.pipes.get(code);
       if (existing === undefined) {

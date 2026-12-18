@@ -44,6 +44,7 @@ import {
   namesRoutedOn,
   READINGS_MAX_SITES,
   SiteBudget,
+  pipesRunFrom,
   walkFrom,
   walkMethod,
   type MethodWalk,
@@ -609,13 +610,16 @@ function readOver(walk: MethodWalk, concepts: ConceptKnowledge) {
 
 /**
  * Each pipe's readings: per key, what all its sites share, or `null` where they differ. A pipe
- * the main pipe never runs reads as the root site of a method whose main pipe it is.
+ * the main pipe never runs, one outside `runByMain`, reads as the root site of a method whose
+ * main pipe it is. A pipe the main pipe runs that has no site is one the walk did not reach
+ * before a cap stopped it: it has no reading, and is returned in `leftOut`, in declaration order.
  */
 function pipeReadings(
   sites: Record<string, SiteReadings>,
   everyPipe: PipeDecl[],
+  runByMain: ReadonlySet<PipeDecl>,
   readAsMain: (pipe: PipeDecl) => SiteReadings | undefined,
-): Record<string, PipeReadings> {
+): { pipes: Record<string, PipeReadings>; leftOut: string[] } {
   const bySite = new Map<string, SiteReadings[]>();
   for (const site of Object.values(sites)) {
     if (site.pipe === null) continue;
@@ -636,9 +640,14 @@ function pipeReadings(
       stakes: shared("stakes"),
     };
   }
+  const leftOut: string[] = [];
   for (const pipe of everyPipe) {
     const ref = `${pipe.domain}.${pipe.code}`;
     if (pipes[ref]) continue;
+    if (runByMain.has(pipe)) {
+      leftOut.push(ref);
+      continue;
+    }
     const root = readAsMain(pipe);
     if (root === undefined) continue;
     pipes[ref] = {
@@ -650,7 +659,19 @@ function pipeReadings(
       stakes: root.stakes,
     };
   }
-  return pipes;
+  return { pipes, leftOut };
+}
+
+/** How many of the pipes a cap left out a diagnostic names before giving the count of the rest. */
+const LEFT_OUT_NAMED = 10;
+
+/** What a truncation diagnostic adds when the walk stopped before reaching pipes the main pipe runs: their count and names. */
+function leftOutClause(leftOut: readonly string[]): string {
+  if (leftOut.length === 0) return "";
+  const named = leftOut.slice(0, LEFT_OUT_NAMED).join(", ");
+  const rest = leftOut.length - LEFT_OUT_NAMED;
+  const count = leftOut.length === 1 ? "the 1 pipe" : `the ${leftOut.length} pipes`;
+  return `; ${count} the main pipe runs that the walk did not reach before it stopped ${leftOut.length === 1 ? "has" : "have"} no reading: ${named}${rest > 0 ? `, and ${rest} more` : ""}`;
 }
 
 /** The cap a caller asks for: a positive integer. */
@@ -668,12 +689,14 @@ function siteCap(options: ReadingsOptions): number {
  *
  * The main pipe is `method.mainPipe` when it is given, `null` naming none; else, with
  * `method.manifest`, the one the manifest names, resolved as a runner resolves it; else the
- * `main_pipe` the bundles declare.
+ * `main_pipe` of the one bundle declaring one, none when several bundles declare one.
  *
  * Its walks add at most `options.maxSites` sites, `READINGS_MAX_SITES` by default, counting the
  * walk from the main pipe first, then the walk from each pipe it never runs, and none goes
  * deeper than `READINGS_MAX_DEPTH`. Past either cap a walk stops, and a `readings-truncated`
- * diagnostic says which cap and how many sites were kept.
+ * diagnostic says which cap and how many sites were kept, and names the pipes the main pipe runs
+ * that the walk did not reach before it stopped, which have no reading. A pipe the main pipe never runs is decided on the pipe
+ * references, so a cap never makes a pipe it runs read as one of its own.
  */
 export function defaultReadings(
   method: MethodSource,
@@ -708,20 +731,23 @@ export function defaultReadings(
     const own = walkFrom(decls, concepts, pipe, [], budget, true);
     return readOver(own, concepts).sites[own.mainPipe as string];
   };
-  const pipes = pipeReadings(sites, everyPipe, readAsMain);
+  // The pipes the main pipe runs are decided on the pipe references, never on the sites walked.
+  const entry = walk.root?.pipe ?? null;
+  const runByMain: ReadonlySet<PipeDecl> = entry === null ? new Set() : pipesRunFrom(decls, entry);
+  const { pipes, leftOut } = pipeReadings(sites, everyPipe, runByMain, readAsMain);
   const kept = walk.sites.size;
   if (cutBy.depth !== null) {
     diagnostics.push({
       severity: "warning",
       code: "readings-truncated",
-      message: `the walk from the main pipe stopped at the cap of ${budget.maxDepth} levels of nesting: the ${kept} sites met before it are kept, and the sites past it are not read`,
+      message: `the walk from the main pipe stopped at the cap of ${budget.maxDepth} levels of nesting: the ${kept} sites met before it are kept, and the sites past it are not read${leftOutClause(leftOut)}`,
       path: cutBy.depth,
     });
   } else if (cutBy.sites !== null) {
     diagnostics.push({
       severity: "warning",
       code: "readings-truncated",
-      message: `the walk stopped at the cap of ${budget.limit} sites: the ${kept} sites first met from the main pipe are kept, the sites past them and the pipes the main pipe never runs are not read`,
+      message: `the walk stopped at the cap of ${budget.limit} sites: the ${kept} sites first met from the main pipe are kept, the sites past them and the pipes the main pipe never runs are not read${leftOutClause(leftOut)}`,
       path: cutBy.sites,
     });
   }

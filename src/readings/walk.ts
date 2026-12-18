@@ -190,6 +190,69 @@ export function namesRoutedOn(pipe: PipeDecl): Set<string> {
   return new Set(read.replace(STRING_LITERAL, " ").match(ROOT_NAME) ?? []);
 }
 
+/**
+ * The pipe a reference names, read in `domain` when it is a bare code: `"dependency"` for a
+ * dependency's pipe (`alias->domain.code`), which is not read, and `null` when it names no pipe.
+ */
+function resolvePipeRef(
+  decls: MethodDecls,
+  ref: string,
+  domain: string,
+): PipeDecl | "dependency" | null {
+  if (ref.includes("->")) return "dependency";
+  const dot = ref.lastIndexOf(".");
+  const pipeDomain = dot === -1 ? domain : ref.slice(0, dot);
+  return decls.domains.get(pipeDomain)?.pipes.get(dot === -1 ? ref : ref.slice(dot + 1)) ?? null;
+}
+
+/**
+ * The pipes a pipe references, which it runs at sites below its own: a sequence step's or a
+ * parallel branch's `pipe`, a condition outcome's pipe, `default_outcome` included, and the pipe a
+ * batch batches, a PipeBatch's `branch_pipe_code` or the `pipe` of a step or a branch carrying
+ * `batch_over`. An outcome mapped to `fail` or `continue` references none, and an operator runs
+ * no pipe. These are exactly the references the walk follows from a site of the pipe.
+ */
+function pipeReferences(pipe: PipeDecl): string[] {
+  switch (pipe.type) {
+    case "PipeSequence":
+      return pipe.steps.flatMap((step) => (step.kind === "pipe" ? [step.pipe] : []));
+    case "PipeParallel":
+      return pipe.branches.map((branch) => branch.pipe);
+    case "PipeCondition":
+      return [...pipe.outcomes.map(([, ref]) => ref), pipe.defaultOutcome].filter(
+        (ref): ref is string => ref !== null && ref !== "fail" && ref !== "continue",
+      );
+    case "PipeBatch":
+      return pipe.branchPipe === null ? [] : [pipe.branchPipe];
+    default:
+      return [];
+  }
+}
+
+/**
+ * The pipes the main pipe runs, itself included: every pipe a chain of pipe references leads to
+ * from it, a reference that resolves to no pipe, or to a dependency's, leading nowhere. A pipe the
+ * main pipe never runs is one outside this set, decided on the pipes of the method and never on
+ * the sites a bounded walk reached. Each pipe is visited once and each reference resolved once,
+ * so the cost is linear in the pipes and their references.
+ *
+ * Since a site ends the tree only where its pipe already runs at a site above it, whose children
+ * all have sites, a walk that no cap stops gives a site to exactly these pipes.
+ */
+export function pipesRunFrom(decls: MethodDecls, mainPipe: PipeDecl): Set<PipeDecl> {
+  const reached = new Set<PipeDecl>([mainPipe]);
+  const pending = [mainPipe];
+  for (let pipe = pending.pop(); pipe !== undefined; pipe = pending.pop()) {
+    for (const ref of pipeReferences(pipe)) {
+      const target = resolvePipeRef(decls, ref, pipe.domain);
+      if (target === null || target === "dependency" || reached.has(target)) continue;
+      reached.add(target);
+      pending.push(target);
+    }
+  }
+  return reached;
+}
+
 class Walker {
   readonly sites = new Map<string, WalkSite>();
   readonly values = new Map<string, WalkValue>();
@@ -208,12 +271,7 @@ class Walker {
   ) {}
 
   resolve(ref: string, domain: string): PipeDecl | "dependency" | null {
-    if (ref.includes("->")) return "dependency";
-    const dot = ref.lastIndexOf(".");
-    const pipeDomain = dot === -1 ? domain : ref.slice(0, dot);
-    return (
-      this.decls.domains.get(pipeDomain)?.pipes.get(dot === -1 ? ref : ref.slice(dot + 1)) ?? null
-    );
+    return resolvePipeRef(this.decls, ref, domain);
   }
 
   private mint(
@@ -682,9 +740,10 @@ function resolveMainPipe(
 }
 
 /**
- * The pipe the walk starts from: the one named, else the bundles' `main_pipe`, else none. A
- * `null` name, such as a manifest naming no main pipe gives, names none: the bundles' own
- * `main_pipe` is not read.
+ * The pipe the walk starts from: the one named, else the pipe of its own domain that the one
+ * bundle declaring a `main_pipe` names, else none, with an error when several bundles declare
+ * one or the one declared is not a pipe of its domain. A `null` name, such as a manifest naming
+ * no main pipe gives, names none: the bundles' own `main_pipe` is not read.
  */
 function entryPipe(
   decls: MethodDecls,
@@ -708,8 +767,30 @@ function entryPipe(
     return null;
   }
   if (named !== undefined) return resolveMainPipe(decls, named, diagnostics, "error");
-  if (decls.mainPipe !== null)
-    return resolveMainPipe(decls, decls.mainPipe.ref, diagnostics, "warning");
+  // A run that names no pipe starts at the one `main_pipe` the bundles declare: several declaring
+  // one give no entry, whatever pipes they name, as the run is refused.
+  const declarations = decls.mainPipeDeclarations;
+  if (declarations.length > 1) {
+    diagnostics.push({
+      severity: "error",
+      code: "ambiguous-main-pipe",
+      message: `several bundles declare a main_pipe (${declarations.map(({ ref, domain }) => `${domain}.${ref}`).join(", ")}); the method has no main pipe, and every pipe reads as the main pipe of a method of its own`,
+    });
+    return null;
+  }
+  const declared = declarations[0];
+  if (declared !== undefined) {
+    // A bundle's `main_pipe` is a bare pipe code, naming a pipe of the bundle's own domain.
+    if (declared.ref.includes(".") || declared.ref.includes("->")) {
+      diagnostics.push({
+        severity: "error",
+        code: "unresolved-pipe-ref",
+        message: `the bundle of domain "${declared.domain}" declares the main_pipe "${declared.ref}", which is not a pipe code; the method has no main pipe`,
+      });
+      return null;
+    }
+    return resolveMainPipe(decls, `${declared.domain}.${declared.ref}`, diagnostics, "error");
+  }
   diagnostics.push({
     severity: "warning",
     code: "missing-main-pipe",

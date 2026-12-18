@@ -1315,7 +1315,8 @@ export class MthdsApiClient implements Runner {
    * method that does not load comes back as `is_valid: false` with its `errors`, problem items,
    * never as a throw. Only a no-verdict condition throws an `ApiResponseError`: a malformed
    * selector, a tree the runner refuses and a refused pipe selection are `422`s (a selection
-   * refusal is coded by one of `PIPE_SELECTION_CODES`), a registry-form `method_ref` is a `501`,
+   * refusal is coded by one of `PIPE_SELECTION_CODES`, and a manifest's `main_pipe` that gives no
+   * single pipe by a `method.*` code), a registry-form `method_ref` is a `501`,
    * and an artifact that cannot be derived is a `500`.
    *
    * The selector XOR between the tree, `method_ref` and `method_id` is the server's

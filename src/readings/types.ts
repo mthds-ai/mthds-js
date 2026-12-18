@@ -160,8 +160,8 @@ export interface MethodSource {
   /**
    * The pipe to read from, `code` or `domain.code`, in place of the bundles' `main_pipe`.
    * `null` names no main pipe, so there are no sites and every pipe reads as the main pipe of a
-   * method of its own. `undefined` reads from the one `manifest` names, else from the one
-   * `main_pipe` the bundles declare.
+   * method of its own. `undefined` reads from the one `manifest` names, or, with no `manifest`,
+   * from the one `main_pipe` the bundles declare.
    */
   mainPipe?: string | null;
   /**

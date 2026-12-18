@@ -31,6 +31,7 @@ src/
 │   ├── setup.ts                    # mthds runner setup
 │   ├── install.ts                  # mthds install (JS-only)
 │   ├── files.ts                    # mthds files: a method tree, its sizes and digest
+│   ├── readings.ts                 # mthds readings: a method's default readings as JSON
 │   └── package/stubs.ts            # mthds package <cmd> (stubs)
 ├── protocol/                       # PURE MTHDS Protocol (interface + wire models) — see docs/architecture.md
 │   ├── protocol.ts                 # MTHDSProtocol<PipeOutputT> (generic)
@@ -62,6 +63,12 @@ src/
 │   ├── event.ts / outcome.ts       # Building the event
 │   ├── session.ts                  # Commander hooks: notice, exit handler, delivery
 │   └── sender.ts / sender-main.ts  # The sender process posting to PostHog
+├── readings/                       # PURE: a method's default readings (mthds/readings) — see docs/readings.md
+│   ├── readings.ts                 # defaultReadings(): stage, task, focus, stakes, role, standing, thread, each with its source
+│   ├── rules.ts                    # The standard's rule tables and ids, in the order they are tried
+│   ├── walk.ts                     # The sites, values and links of the tree of pipes the main pipe runs
+│   ├── bundles.ts / concepts.ts    # The bundles as declared; refinement, effective hints, applicability, binding walks
+│   └── types.ts                    # MethodReadings and its parts
 ├── method-tree/                    # The method tree: lister, .gitignore matching, tree paths, case folding, digest, references, file entries — see docs/method-tree.md
 ├── package/
 │   ├── manifest/                   # The two readers of METHODS.toml — see docs/manifest.md

@@ -70,3 +70,6 @@ export type {
 
 // ── Method tree (src/method-tree — Node-side: listing reads the file system) ──
 export * from "./method-tree/index.js";
+
+// ── Default readings (src/readings — pure; also published as `mthds/readings`) ──
+export * from "./readings/index.js";

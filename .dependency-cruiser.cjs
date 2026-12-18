@@ -11,6 +11,10 @@
  * readers) is exported by `mthds/protocol` and by the client-safe `mthds/errors`,
  * so it imports only itself and `protocol/exceptions`, and no Node built-in.
  *
+ * `src/readings/` (a method's default readings) is published as `mthds/readings`, which a
+ * browser bundle imports, so it imports only itself and the hint vocabularies in
+ * `protocol/intent_hints`, and no Node built-in.
+ *
  * Edges BETWEEN runner subpackages (`runners/pipelex → runners/api`,
  * `runners/types → runners/api`) are intentionally NOT policed (D-C): mthds-js
  * needs a shared `Runner` supertype for the CLI that python has no analog for.
@@ -40,6 +44,21 @@ module.exports = {
       severity: "error",
       comment: "src/problems/ must stay free of Node built-ins, so a browser bundle can import mthds/errors.",
       from: { path: "^src/problems/" },
+      to: { dependencyTypes: ["core"] },
+    },
+    {
+      name: "readings-stay-pure",
+      severity: "error",
+      comment:
+        "src/readings/ is published as mthds/readings for browser bundles: it may import only itself and src/protocol/intent_hints.ts.",
+      from: { path: "^src/readings/" },
+      to: { path: "^src/", pathNot: "^src/(readings/|protocol/intent_hints\\.ts$)" },
+    },
+    {
+      name: "readings-no-node-builtins",
+      severity: "error",
+      comment: "src/readings/ must stay free of Node built-ins, so a browser bundle can import mthds/readings.",
+      from: { path: "^src/readings/" },
       to: { dependencyTypes: ["core"] },
     },
   ],

@@ -18,6 +18,7 @@ import { packageInit } from "./cli/commands/package/init.js";
 import { packageList } from "./cli/commands/package/list.js";
 import { packageValidate } from "./cli/commands/package/validate.js";
 import { listFiles } from "./cli/commands/files.js";
+import { printReadings } from "./cli/commands/readings.js";
 import { formatCliError } from "./cli/commands/error-output.js";
 import { RUNNER_NAMES } from "./runners/types.js";
 import {
@@ -454,6 +455,23 @@ program
   .exitOverride()
   .action(async (path: string, options: { format?: string }) => {
     await listFiles(path, options);
+  });
+
+// ── mthds readings [path] ───────────────────────────────────────────
+// A method's default readings, as JSON: what each step, input and value reads as, with its source.
+program
+  .command("readings")
+  .description(
+    "Print a method's default readings as JSON: each step's stage, task, focus and stakes, each input's role, each value's standing and the subject's thread",
+  )
+  .argument("[path]", "Method directory or .mthds file (defaults to the current directory)", ".")
+  .option(
+    "--main-pipe <ref>",
+    "The pipe to read as the main pipe (defaults to the manifest's, else the bundles' main_pipe)",
+  )
+  .exitOverride()
+  .action(async (path: string, options: { mainPipe?: string }) => {
+    await printReadings(path, options);
   });
 
 // ── mthds telemetry status|enable|disable|reset-id ──────────────────

@@ -1,6 +1,6 @@
 {
   "name": "mthds",
-  "version": "0.44.0",
+  "version": "0.45.0",
   "description": "CLI and SDK for MTHDS — the open standard for executable AI methods. Install, execute, and manage methods.",
   "license": "MIT",
   "repository": {
@@ -22,6 +22,10 @@
     "./errors": {
       "import": "./dist/errors.js",
       "types": "./dist/errors.d.ts"
+    },
+    "./readings": {
+      "import": "./dist/readings/index.js",
+      "types": "./dist/readings/index.d.ts"
     }
   },
   "bin": {
@@ -58,14 +62,14 @@
     "ora": "^8.2.0",
     "posthog-node": "^4.4.0",
     "semver": "^7.7.4",
-    "smol-toml": "^1.6.0",
+    "smol-toml": "^1.9.1",
     "zod": "^4.3.6"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
     "@types/node": "^22.12.0",
     "@types/semver": "^7.7.1",
-    "@vitest/coverage-v8": "^4.1.9",
+    "@vitest/coverage-v8": "^4.1.12",
     "dependency-cruiser": "^17.4.3",
     "eslint": "^9.39.4",
     "globals": "^16.5.0",
@@ -73,6 +77,6 @@
     "tsx": "^4.19.0",
     "typescript": "^5.7.3",
     "typescript-eslint": "^8.62.0",
-    "vitest": "^4.0.18"
+    "vitest": "^4.1.12"
   }
 }

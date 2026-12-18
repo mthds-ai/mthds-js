@@ -123,6 +123,12 @@ describe("a condition's outcomes in declared order", () => {
     expect(outcomeOrderReader(content)("c", listedKeys(content))).toEqual(["9", "x", "1"]);
   });
 
+  it.each(SPELLINGS)("reads the same behind a byte order mark: %s", (_, condition) => {
+    // The first key could be taken for a renamed one, if the mark were read as part of it.
+    const content = `\uFEFFindex0_9 = "a"\n9 = "b"\n${bundle(condition)}`;
+    expect(outcomeOrderReader(content)("c", listedKeys(content))).toEqual(["9", "x", "1"]);
+  });
+
   it.each(NEIGHBOURS)("is not misled by %s", (_, neighbour) => {
     for (const [, condition] of SPELLINGS) {
       for (const content of [

@@ -20,8 +20,8 @@ const INDEX_LIKE = /^(?:0|[1-9][0-9]{0,9})$/;
 /** A key that could be taken for a renamed one, with the number its prefix carries. */
 const RENAMED_LIKE = /^index([0-9]+)_/;
 
-/** What ends a bare key part, or a run of a value's characters. */
-const DELIMITERS: ReadonlySet<string> = new Set(" \t\r\n.=,#\"'[]{}");
+/** What ends a bare key part, or a run of a value's characters, and a byte order mark opening the text. */
+const DELIMITERS: ReadonlySet<string> = new Set("\uFEFF \t\r\n.=,#\"'[]{}");
 
 /** One part of a key, `9` in `outcomes.9`, where it stands in the text and the name it spells. */
 interface KeyPart {
@@ -127,7 +127,8 @@ function tableIn(parent: unknown, key: string): Record<string, unknown> | undefi
 
 /**
  * Puts the outcome keys of one pipe, given as JavaScript lists them, in the order its bundle
- * declares them. A key the pipe's `outcomes` table does not hold comes after those it holds.
+ * declares them. Keys none of which reads as an index come back as given, JavaScript having moved
+ * none of them; otherwise a key the pipe's `outcomes` table does not hold comes after the others.
  */
 export type OutcomeOrderReader = (pipeCode: string, keys: readonly string[]) => string[];
 

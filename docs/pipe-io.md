@@ -54,7 +54,7 @@ An unreachable server is an `ApiTransportError` of `client.unreachable`.
 
 **A refused pipe selection is told apart by its code, never by the message.** It is `request.pipe_not_found` (a `pipe_ref` that names no pipe; its `suggestions` parameter lists the likeliest pipes), `request.pipe_ambiguous` (a bare code matching pipes in several domains; its `candidates` parameter lists them) or `request.pipe_unspecified` (no `pipe_ref`, over a method whose manifest declares no `main_pipe`, or, with no manifest, whose bundles declare none or several; its `candidates` parameter lists the pipes to choose from). These codes are exported as `PIPE_SELECTION_CODES`.
 
-With no `pipe_ref`, a manifest's `main_pipe` that gives no single pipe is the method's own fault, so its `422` is coded outside that set, as a run's is: `method.pipe_unresolved` when no domain exporting it defines it, and `method.ref_ambiguous` when several do, each listing its `candidates`. Naming a `pipe_ref`, or asking for `all_pipes`, avoids every refusal for want of an entry pipe.
+With no `pipe_ref`, a manifest's `main_pipe` that gives no single pipe is the method's own fault, so its `422` is coded outside that set, as a run's is: `method.package_invalid` when no domain exports it, the manifest itself being refused; `method.pipe_unresolved` when the domains exporting it do not define it; and `method.ref_ambiguous` when several of them do. The last two list their `candidates`. Naming a `pipe_ref` avoids each of these refusals, and so does asking for `all_pipes`, except that a manifest that is itself refused is refused there too.
 
 ## `mthds-agent inputs` reads it
 

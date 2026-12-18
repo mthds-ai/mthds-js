@@ -804,7 +804,7 @@ export function methodSelector(target: string): InputsSelector {
  * - **A refusal** is the runner's problem, relayed whole: a refused selection is coded
  *   by one of `PIPE_SELECTION_CODES` (an unknown or ambiguous `--pipe`, or none over a
  *   method declaring no single pipe to start at), and a manifest's `main_pipe` that gives
- *   no single pipe by a `method.*` code, each with parameters listing the candidates.
+ *   no single pipe by a `method.*` code.
  * - **An invalid method** is a PRODUCED verdict, a 200 `is_valid: false`, and is the
  *   `method.invalid` problem holding its items, the same one `validate` writes.
  * - **A valid answer** is projected from `input_form[pipe_ref]`, the RESOLVED

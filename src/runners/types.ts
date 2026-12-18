@@ -102,8 +102,8 @@ export interface PipeIORequest extends CrateRequestBase {
    * A ref that names no pipe, and (without `all_pipes`) an omitted one where the method
    * has no entry pipe, are `422`s and not malformed requests, coded by one of
    * {@link PIPE_SELECTION_CODES}, save where the manifest's own `main_pipe` is at fault:
-   * `method.pipe_unresolved` when no domain exporting it defines it, and
-   * `method.ref_ambiguous` when several do.
+   * `method.package_invalid` when no domain exports it, `method.pipe_unresolved` when the
+   * domains exporting it do not define it, and `method.ref_ambiguous` when several do.
    */
   pipe_ref?: string;
   /**
@@ -127,8 +127,8 @@ export interface PipeIORequest extends CrateRequestBase {
  * Branch on these codes, never on the message: the problem's parameters list the candidates.
  *
  * A manifest's `main_pipe` that gives no single pipe is the method's fault rather than the
- * selection's, so a request selecting none is then refused under a code outside this set,
- * `method.pipe_unresolved` or `method.ref_ambiguous`.
+ * selection's, so a request selecting none is then refused under a code outside this set:
+ * `method.package_invalid`, `method.pipe_unresolved` or `method.ref_ambiguous`.
  */
 export const PIPE_SELECTION_CODES: ReadonlySet<string> = new Set([
   "request.pipe_not_found",

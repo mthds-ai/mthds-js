@@ -1,5 +1,21 @@
 # Changelog
 
+## [Unreleased]
+
+### Added
+
+- **The main pipe a manifest names**: `defaultReadings` takes the method's `METHODS.toml` text as `manifest` and reads from its `main_pipe` resolved as a runner resolves it, through the domains whose `[exports.<domain>] pipes` list it, and `mthds/readings` exports `resolveManifestMainPipe(manifestToml, bundles)`, which gives `{ mainPipe, diagnostics }` alone. A code that two domains define and one exports reads from the exported pipe instead of as `ambiguous-main-pipe`, and `mthds readings` reads a tree's manifest this way.
+
+### Changed
+
+- **No main pipe where a run would have none (Breaking)**: `defaultReadings` accepts `mainPipe: null`, which names no main pipe, so there are no sites and no inputs and every pipe reads as its own. A manifest that declares no `main_pipe`, cannot be read, or names one that no domain exports (`main-pipe-not-exported`), that no exporting domain defines (`unresolved-pipe-ref`) or that several bundles define (`ambiguous-main-pipe`) now gives no main pipe with a diagnostic, where `mthds readings` fell back to a bundle's `main_pipe` or to any domain holding the code.
+
+### Fixed
+
+- **Default readings stay bounded**: the walks of one `defaultReadings` call add at most `READINGS_MAX_SITES` sites (`2000`), counting the pipes the main pipe never runs, each now read alone, and go no deeper than `READINGS_MAX_DEPTH` levels (`200`), stopping with a `readings-truncated` warning that names the cap and how many sites were kept; the `maxSites` option sets another cap on sites. A method that reuses pipes could name an exponential tree, and a chain of nested pipes a few hundred deep overflowed the call stack.
+- **Default readings in linear time**: the subject's thread, the values reaching a deliverable or gathered into the main output, and each batch read as one step are now computed in one pass each, with unchanged output, so a 14-level doubling method read without a cap takes about a quarter of a second where it took twenty.
+- **Parse diagnostics carry no source text**: a `toml-parse-error` diagnostic, and an `invalid-manifest` one, give the parser's one-line summary with the line and column, where the bundle's diagnostic copied the faulty line and its neighbours, prompt text included.
+
 ## [v0.45.0] - 2026-12-18
 
 ### Added

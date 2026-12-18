@@ -58,7 +58,10 @@ describe("mthds readings", () => {
   });
 
   it("reads every bundle of a method directory, from the main pipe its manifest names", async () => {
-    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "b"\n');
+    writeFileSync(
+      join(workspace, "METHODS.toml"),
+      '[package]\nmain_pipe = "b"\n[exports.t]\npipes = ["b"]\n',
+    );
     writeFileSync(join(workspace, "a.mthds"), PIPES);
     writeFileSync(join(workspace, "b.mthds"), MORE_PIPES);
     await printReadings(workspace, {});
@@ -68,7 +71,10 @@ describe("mthds readings", () => {
   });
 
   it("finds a bare main pipe the manifest names in another bundle's domain", async () => {
-    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "entry"\n');
+    writeFileSync(
+      join(workspace, "METHODS.toml"),
+      '[package]\nmain_pipe = "entry"\n[exports.other]\npipes = ["entry"]\n',
+    );
     writeFileSync(join(workspace, "a.mthds"), PIPES);
     writeFileSync(
       join(workspace, "b.mthds"),
@@ -77,6 +83,54 @@ describe("mthds readings", () => {
     await printReadings(workspace, {});
     const readings = JSON.parse(written) as MethodReadings;
     expect(readings.mainPipe).toBe("other.entry");
+    expect(readings.diagnostics).toEqual([]);
+  });
+
+  it("resolves the manifest's bare main pipe through its exports", async () => {
+    const summarize = (domain: string) =>
+      `domain = "${domain}"\n[pipe.summarize]\ntype = "PipeLLM"\ndescription = "S"\ninputs = { text = "Text" }\noutput = "Text"\nprompt = "@text"\n`;
+    writeFileSync(
+      join(workspace, "METHODS.toml"),
+      '[package]\nmain_pipe = "summarize"\n[exports.alpha]\npipes = ["summarize"]\n',
+    );
+    writeFileSync(join(workspace, "alpha.mthds"), summarize("alpha"));
+    writeFileSync(join(workspace, "beta.mthds"), summarize("beta"));
+    await printReadings(workspace, {});
+    const readings = JSON.parse(written) as MethodReadings;
+    expect(readings.mainPipe).toBe("alpha.summarize");
+    expect(readings.diagnostics).toEqual([]);
+  });
+
+  it("reads no main pipe when the manifest names none, whatever the bundles declare", async () => {
+    writeFileSync(join(workspace, "METHODS.toml"), '[package]\naddress = "example.com/x"\n');
+    writeFileSync(join(workspace, "a.mthds"), PIPES);
+    await printReadings(workspace, {});
+    const readings = JSON.parse(written) as MethodReadings;
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.sites).toEqual({});
+    expect(readings.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "missing-main-pipe",
+    ]);
+    expect(readings.pipes["t.a"].sites).toEqual([]);
+  });
+
+  it("reads no main pipe from a manifest whose main pipe no domain exports", async () => {
+    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "a"\n');
+    writeFileSync(join(workspace, "a.mthds"), PIPES);
+    await printReadings(workspace, {});
+    const readings = JSON.parse(written) as MethodReadings;
+    expect(readings.mainPipe).toBeNull();
+    expect(readings.diagnostics.map((diagnostic) => diagnostic.code)).toEqual([
+      "main-pipe-not-exported",
+    ]);
+  });
+
+  it("reads from the main pipe the caller names, over the manifest's", async () => {
+    writeFileSync(join(workspace, "METHODS.toml"), '[package]\nmain_pipe = "a"\n');
+    writeFileSync(join(workspace, "a.mthds"), PIPES + MORE_PIPES.replace('domain = "t"', ""));
+    await printReadings(workspace, { mainPipe: "b" });
+    const readings = JSON.parse(written) as MethodReadings;
+    expect(readings.mainPipe).toBe("t.b");
     expect(readings.diagnostics).toEqual([]);
   });
 

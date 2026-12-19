@@ -30,7 +30,7 @@ vi.mock("../../../src/config/config-file.js", async (importOriginal) => {
 });
 
 // Import after mock setup
-import { cliAppInfo, createRunner } from "../../../src/runners/registry.js";
+import { createRunner } from "../../../src/runners/registry.js";
 import { MTHDS_JS_VERSION } from "../../../src/version.js";
 import { isApiRunner, isPipelexRunner } from "../../../src/cli/commands/utils.js";
 import { loadConfig } from "../../../src/config/config.js";
@@ -196,11 +196,6 @@ describe("createRunner caller identity (client-identification spec)", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
-  });
-
-  it("maps each binary to its registry token at this package's version", () => {
-    expect(cliAppInfo("mthds-cli")).toEqual({ name: "mthds-cli", version: MTHDS_JS_VERSION });
-    expect(cliAppInfo("mthds-agent")).toEqual({ name: "mthds-agent", version: MTHDS_JS_VERSION });
   });
 
   it.each(["mthds-cli", "mthds-agent"] as const)(

@@ -1,8 +1,5 @@
 import { describe, it, expect } from "vitest";
-import {
-  validateManifest,
-  collectAllExportedPipes,
-} from "../../../../src/package/manifest/validate.js";
+import { validateManifest } from "../../../../src/package/manifest/validate.js";
 import { MTHDS_STANDARD_VERSION } from "../../../../src/package/manifest/schema.js";
 import { parseVersion } from "../../../../src/package/semver.js";
 
@@ -400,32 +397,6 @@ pipes = ["do_thing"]
     const r = validateManifest(withConstraint(">=1.0-beta"));
     expect(r.valid).toBe(false);
     expect(r.errors).toContainEqual(expect.stringContaining("could not be evaluated"));
-  });
-});
-
-// ---------------------------------------------------------------------------
-// collectAllExportedPipes
-// ---------------------------------------------------------------------------
-describe("collectAllExportedPipes", () => {
-  it("collects pipes from flat exports", () => {
-    const exports = {
-      legal: { pipes: ["classify", "summarize"] },
-    };
-    expect(collectAllExportedPipes(exports)).toEqual(["classify", "summarize"]);
-  });
-
-  it("collects pipes from nested exports", () => {
-    const exports = {
-      legal: {
-        pipes: ["classify"],
-        contracts: { pipes: ["extract_clause", "analyze_nda"] },
-      },
-    };
-    const pipes = collectAllExportedPipes(exports);
-    expect(pipes).toContain("classify");
-    expect(pipes).toContain("extract_clause");
-    expect(pipes).toContain("analyze_nda");
-    expect(pipes).toHaveLength(3);
   });
 });
 

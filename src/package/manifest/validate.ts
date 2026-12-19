@@ -1,5 +1,5 @@
 import { parse } from "smol-toml";
-import type { MethodsManifest, ExportNode, Exports } from "./types.js";
+import type { MethodsManifest, Exports } from "./types.js";
 import {
   CATEGORY_SLUG_RE,
   isValidCategory,
@@ -24,35 +24,6 @@ const SEMVER_RE =
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
 
 const RESERVED_PREFIXES = ["native", "mthds", "pipelex"];
-
-/**
- * Recursively walk the hierarchical ExportNode tree and collect all pipe codes.
- */
-export function collectAllExportedPipes(exports: Exports): string[] {
-  const pipes: string[] = [];
-
-  function walk(node: ExportNode): void {
-    if (node.pipes && Array.isArray(node.pipes)) {
-      for (const pipe of node.pipes) {
-        if (typeof pipe === "string") {
-          pipes.push(pipe);
-        }
-      }
-    }
-    for (const [key, value] of Object.entries(node)) {
-      if (key === "pipes") continue;
-      if (value && typeof value === "object" && !Array.isArray(value)) {
-        walk(value as ExportNode);
-      }
-    }
-  }
-
-  for (const node of Object.values(exports)) {
-    walk(node);
-  }
-
-  return pipes;
-}
 
 function validateExportNode(node: unknown, path: string, errors: string[]): void {
   if (!node || typeof node !== "object" || Array.isArray(node)) {

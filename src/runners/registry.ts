@@ -18,7 +18,7 @@ import { mthdsAgentChildEnv } from "../usage-stats/environment.js";
 export type CliCaller = "mthds-cli" | "mthds-agent";
 
 /** The `appInfo` each binary sends: its token name at this package's version. */
-export function cliAppInfo(caller: CliCaller): AppInfo {
+function cliAppInfo(caller: CliCaller): AppInfo {
   return { name: caller, version: MTHDS_JS_VERSION };
 }
 

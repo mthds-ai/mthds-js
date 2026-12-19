@@ -602,6 +602,8 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
         () => unavailable("20"),
         () => unavailable("20"),
         () => unavailable("20"),
+        // Without a Retry-After, it is still waited out.
+        () => problemResponse(503, buildProblem("runtime.unavailable", {}, { status: 503 })),
         () => jsonResponse(200, { status: "COMPLETED" }),
       ],
       [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],

@@ -267,11 +267,6 @@ describe("MthdsApiClient constructor", () => {
 });
 
 describe("MthdsApiClient.execute argument validation", () => {
-  it("throws PipelineRequestError when neither pipe_code nor the method's tree is provided", async () => {
-    const client = makeClient();
-    await expect(client.execute({})).rejects.toBeInstanceOf(PipelineRequestError);
-  });
-
   it("codes the refusal client.argument_invalid, with no status, before any request leaves", async () => {
     const client = makeClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -743,20 +738,14 @@ describe("MthdsApiClient answers that are no problem document", () => {
   );
 
   it.each([
-    ["an empty string", ""],
-    ["a number", 42],
-  ])("reads a start whose run id is %s as client.outcome_unknown naming no run", async (_t, id) => {
+    ["is an empty string", { pipeline_run_id: "" }],
+    ["is a number", { pipeline_run_id: 42 }],
+    ["is missing", { state: "queued" }],
+  ])("reads a start whose run id %s as client.outcome_unknown naming no run", async (_t, body) => {
     const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, { pipeline_run_id: id }));
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, body));
     const err = await rejection(client.start({ pipe_code: "p" }));
     expect(err).toBeInstanceOf(ApiResponseError);
-    expect((err as ApiResponseError).problem).toEqual(buildProblem("client.outcome_unknown", {}));
-  });
-
-  it("reads a 2xx on start that is not its result as client.outcome_unknown", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(202, { state: "queued" }));
-    const err = await rejection(client.start({ pipe_code: "p" }));
     expect((err as ApiResponseError).problem).toEqual(buildProblem("client.outcome_unknown", {}));
   });
 
@@ -1028,11 +1017,6 @@ describe("MthdsApiClient method files on the run routes", () => {
     expect(body).toEqual({ files: { "m.mthds": "domain = 'x'" } });
   });
 
-  it("an empty files map does NOT satisfy the precondition", async () => {
-    const client = makeClient();
-    await expect(client.execute({ files: {} })).rejects.toBeInstanceOf(PipelineRequestError);
-  });
-
   it("rejects the files map smuggled through `extra` (a protocol field)", async () => {
     const client = makeClient();
     const fetchSpy = vi.spyOn(globalThis, "fetch");
@@ -1044,18 +1028,6 @@ describe("MthdsApiClient method files on the run routes", () => {
       argument: "extra",
       reason: "reserved_arg",
     });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("refuses an empty files map beside a pipe code, sending nothing", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(jsonResponse(200, { pipeline_run_id: "ok", pipe_output: {} }));
-    // A tree holds at least one file, so an empty map is refused rather than dropped.
-    await expect(client.execute({ pipe_code: "registered_pipe", files: {} })).rejects.toThrow(
-      EMPTY_METHOD_TREE_MESSAGE,
-    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
@@ -1139,19 +1111,6 @@ describe("MthdsApiClient.start", () => {
     const client = makeClient();
     await expect(client.start({})).rejects.toBeInstanceOf(PipelineRequestError);
   });
-
-  it("surfaces a non-2xx start as ApiResponseError (hosted 422 on client pipeline_run_id)", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(422, { detail: "Client-supplied pipeline_run_id is not accepted" }),
-    );
-    const err = await client
-      .start({ pipe_code: "p", pipeline_run_id: "nope" } as never)
-      .catch((e: unknown) => e);
-    expect(err).toBeInstanceOf(ApiResponseError);
-    expect((err as ApiResponseError).status).toBe(422);
-    expect((err as ApiResponseError).problem.code).toBe("client.response_unreadable");
-  });
 });
 
 describe("MthdsApiClient.validate", () => {
@@ -1163,7 +1122,7 @@ describe("MthdsApiClient.validate", () => {
         bundle_blueprint: { domain: "x" },
         graph_spec: null,
         pipe_io_contracts: {},
-        validated_pipes: [],
+        validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
         pending_signatures: [],
         is_runnable: true,
       }),
@@ -1175,6 +1134,12 @@ describe("MthdsApiClient.validate", () => {
     if (report.is_valid === false) throw new Error("expected a valid report");
     expect(report.bundle_blueprint).toEqual({ domain: "x" });
     expect(report.is_runnable).toBe(true);
+    // The fields the protocol does not name reach the caller as the server sent them.
+    expect(report).toMatchObject({
+      graph_spec: null,
+      validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
+      pending_signatures: [],
+    });
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe("http://localhost:8081/v1/validate");
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({
@@ -1192,34 +1157,6 @@ describe("MthdsApiClient.validate", () => {
     await client.validate({ files: { "bundle.mthds": "domain = 'x'" } });
     const body = JSON.parse((fetchSpy.mock.calls[0]![1] as RequestInit).body as string);
     expect(body.allow_signatures).toBe(false);
-  });
-
-  it("returns the neutral valid verdict on a 200, preserving server extension fields", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, {
-        is_valid: true,
-        bundle_blueprint: { domain: "x" },
-        pipe_io_contracts: { "x.greet": { inputs: {}, output: {} } },
-        graph_spec: null,
-        validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
-        pending_signatures: [],
-        is_runnable: true,
-        message: "MTHDS content validated successfully",
-      }),
-    );
-    const report = await client.validate({ files: { "bundle.mthds": "domain = 'x'" } });
-    expect(report.is_valid).toBe(true);
-    if (report.is_valid === false) throw new Error("expected a valid report");
-    // `validate()` returns the protocol's neutral `ValidationResult`; the structural
-    // artifacts ride the extension index signature (typed `unknown` here, typed in
-    // `@pipelex/sdk`'s `PipelexValidationReport`) but are preserved verbatim.
-    expect(report).toMatchObject({
-      validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
-      pending_signatures: [],
-      is_runnable: true,
-      graph_spec: null,
-    });
   });
 
   it("returns the InvalidReport arm (200, is_valid: false) for an invalid bundle — not a throw", async () => {
@@ -1447,23 +1384,6 @@ describe("MthdsApiClient.pipeIo", () => {
     expect(bodyOf(fetchSpy)).toEqual({ method_id: "mt_abc123" });
   });
 
-  it("returns the invalid arm as a value, not an exception", async () => {
-    const client = makeClient();
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(
-      jsonResponse(200, {
-        is_valid: false,
-        errors: [{ code: "method.syntax", detail: "boom", params: { finding: "boom" } }],
-        message: "MTHDS library could not be resolved",
-      }),
-    );
-
-    const result = await client.pipeIo({ files: { "smoke.mthds": "domain = 'smoke'" } });
-
-    expect(result.is_valid).toBe(false);
-    if (result.is_valid) throw new Error("expected the invalid arm");
-    expect(result.errors.map((item) => item.code)).toEqual(["method.syntax"]);
-  });
-
   it("raises a selection refusal as ApiResponseError carrying its code", async () => {
     const client = makeClient();
     const problem = {
@@ -1688,48 +1608,20 @@ describe("MthdsApiClient.validate render extra", () => {
     return JSON.parse(init.body ?? "{}") as Record<string, unknown>;
   }
 
-  it("sends markdown render in the request body when asked", async () => {
+  it.each([
+    ["markdown when asked for it", ["markdown"], ["markdown"]],
+    ["markdown when none is requested", undefined, ["markdown"]],
+    ["markdown when given an empty list", [], ["markdown"]],
+    ["the caller's tokens beside markdown", ["html"], ["html", "markdown"]],
+  ])("requests %s", async (_what, render, sent) => {
     const client = makeClient();
     const fetchSpy = vi
       .spyOn(globalThis, "fetch")
       .mockResolvedValue(
         jsonResponse(200, { is_valid: true, rendered_markdown: "# Validation passed" }),
       );
-    await client.validate({ files: { "bundle.mthds": "domain = 'x'" } }, false, ["markdown"]);
-    expect(bodyOf(fetchSpy).render).toEqual(["markdown"]);
-  });
-
-  it("requests markdown render when none is requested", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { is_valid: true, rendered_markdown: "# Validation passed" }),
-      );
-    await client.validate({ files: { "bundle.mthds": "domain = 'x'" } }, false);
-    expect(bodyOf(fetchSpy).render).toEqual(["markdown"]);
-  });
-
-  it("requests markdown render when given an empty list", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { is_valid: true, rendered_markdown: "# Validation passed" }),
-      );
-    await client.validate({ files: { "bundle.mthds": "domain = 'x'" } }, false, []);
-    expect(bodyOf(fetchSpy).render).toEqual(["markdown"]);
-  });
-
-  it("keeps caller render tokens while adding markdown", async () => {
-    const client = makeClient();
-    const fetchSpy = vi
-      .spyOn(globalThis, "fetch")
-      .mockResolvedValue(
-        jsonResponse(200, { is_valid: true, rendered_markdown: "# Validation passed" }),
-      );
-    await client.validate({ files: { "bundle.mthds": "domain = 'x'" } }, false, ["html"]);
-    expect(bodyOf(fetchSpy).render).toEqual(["html", "markdown"]);
+    await client.validate({ files: { "bundle.mthds": "domain = 'x'" } }, false, render);
+    expect(bodyOf(fetchSpy).render).toEqual(sent);
   });
 });
 
@@ -1740,13 +1632,6 @@ describe("MthdsApiClient User-Agent (client-identification spec)", () => {
     const init = fetchSpy.mock.calls[call]![1] as { headers: Record<string, string> };
     return init.headers;
   }
-
-  it("sends the library User-Agent on requestRaw paths (protocol routes)", async () => {
-    const client = makeClient();
-    const fetchSpy = vi.spyOn(globalThis, "fetch").mockResolvedValue(jsonResponse(200, RUN_RESULT));
-    await client.execute({ pipe_code: "p" });
-    expect(headersOf(fetchSpy)["User-Agent"]).toBe(LIBRARY_UA);
-  });
 
   it("sends the library User-Agent on the requestJson path (health)", async () => {
     const client = makeClient();

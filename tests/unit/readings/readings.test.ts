@@ -354,47 +354,33 @@ prompt = "Write"
     expect(readings.thread).toEqual([]);
   });
 
-  it("derives the first input as the subject when no input is file-valued", () => {
-    const readings = read(`
+  // Two text inputs are never read as alike, whatever sites read them.
+  it.each([
+    ["length", "Number"],
+    ["tone", "Text"],
+  ])(
+    "derives the first input as the subject when no input is file-valued, beside %s of %s",
+    (name, concept) => {
+      const readings = read(`
 domain = "t"
 main_pipe = "make"
 [pipe.make]
 type = "PipeLLM"
 description = "Make"
-inputs = { topic = "Text", length = "Number" }
+inputs = { topic = "Text", ${name} = "${concept}" }
 output = "Text"
-prompt = "@topic $length"
+prompt = "@topic $${name}"
 `);
-    expect(input(readings, "topic").role.source).toEqual({
-      from: "derived",
-      rule: "role.first-input",
-    });
-    expect(input(readings, "length").role).toEqual({
-      value: "context",
-      source: { from: "derived", rule: "role.other-input" },
-    });
-  });
-
-  it("never reads two text inputs as alike, whatever sites read them", () => {
-    const readings = read(`
-domain = "t"
-main_pipe = "make"
-[pipe.make]
-type = "PipeLLM"
-description = "Make"
-inputs = { topic = "Text", tone = "Text" }
-output = "Text"
-prompt = "@topic $tone"
-`);
-    expect(input(readings, "topic").role.source).toEqual({
-      from: "derived",
-      rule: "role.first-input",
-    });
-    expect(input(readings, "tone").role).toEqual({
-      value: "context",
-      source: { from: "derived", rule: "role.other-input" },
-    });
-  });
+      expect(input(readings, "topic").role.source).toEqual({
+        from: "derived",
+        rule: "role.first-input",
+      });
+      expect(input(readings, name).role).toEqual({
+        value: "context",
+        source: { from: "derived", rule: "role.other-input" },
+      });
+    },
+  );
 });
 
 describe("inputs read alike", () => {

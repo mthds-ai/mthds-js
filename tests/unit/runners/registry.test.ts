@@ -135,27 +135,28 @@ describe("createRunner base URL for the API runner", () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("reaches the default without a key", async () => {
-    mockedReadConfigFile.mockReturnValueOnce({});
-    mockedLoadConfig.mockReturnValueOnce(configWith("http://localhost:8081", ""));
-    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://localhost:8081/health");
-  });
-
-  it("passes a base URL set in the config file through, key and all", async () => {
-    const file = { MTHDS_BASE_URL: "http://file-host:9001", MTHDS_API_KEY: "saved-key" };
+  it.each<[string, Record<string, string>, string | undefined, ReturnType<typeof configWith>]>([
+    ["reaches the default without a key", {}, undefined, configWith("http://localhost:8081", "")],
+    [
+      "passes a base URL set in the config file through, key and all",
+      { MTHDS_BASE_URL: "http://file-host:9001", MTHDS_API_KEY: "saved-key" },
+      undefined,
+      configWith("http://file-host:9001", "saved-key"),
+    ],
+    [
+      "passes a base URL set in MTHDS_BASE_URL through, key and all",
+      { MTHDS_API_KEY: "saved-key" },
+      "http://env-host:9002",
+      configWith("http://env-host:9002", "saved-key"),
+    ],
+  ])("%s", async (_topic, file, env, config) => {
+    vi.stubEnv("MTHDS_BASE_URL", env);
     mockedReadConfigFile.mockReturnValueOnce(file);
-    mockedLoadConfig.mockReturnValueOnce(configWith("http://file-host:9001", "saved-key"));
-    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://file-host:9001/health");
+    mockedLoadConfig.mockReturnValueOnce(config);
+    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe(`${config.baseUrl}/health`);
     // One read of the file serves both the settings and whether a base URL was set.
     expect(mockedReadConfigFile).toHaveBeenCalledTimes(1);
     expect(mockedLoadConfig).toHaveBeenCalledWith(file);
-  });
-
-  it("passes a base URL set in MTHDS_BASE_URL through, key and all", async () => {
-    vi.stubEnv("MTHDS_BASE_URL", "http://env-host:9002");
-    mockedReadConfigFile.mockReturnValueOnce({ MTHDS_API_KEY: "saved-key" });
-    mockedLoadConfig.mockReturnValueOnce(configWith("http://env-host:9002", "saved-key"));
-    expect(await healthUrl(createRunner("mthds-cli", "api"))).toBe("http://env-host:9002/health");
   });
 });
 

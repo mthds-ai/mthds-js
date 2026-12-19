@@ -1,7 +1,7 @@
 import { createServer } from "node:http";
 import type { Server } from "node:http";
 import type { AddressInfo } from "node:net";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { DEFAULT_API_BASE_URL, MthdsApiClient } from "../../../src/runners/api/client.js";
 import { DEFAULT_BASE_URL } from "../../../src/config/config.js";
 import {
@@ -85,10 +85,6 @@ async function rejection(call: Promise<unknown>): Promise<unknown> {
     (err: unknown) => err,
   );
 }
-
-beforeEach(() => {
-  vi.restoreAllMocks();
-});
 
 afterEach(() => {
   vi.useRealTimers();

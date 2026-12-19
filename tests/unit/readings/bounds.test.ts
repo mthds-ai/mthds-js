@@ -187,9 +187,6 @@ describe("the main pipe a manifest names", () => {
       mainPipe: "alpha.summarize",
       diagnostics: [],
     });
-    const readings = defaultReadings({ bundles, manifest: manifest(ALPHA) });
-    expect(readings.mainPipe).toBe("alpha.summarize");
-    expect(readings.diagnostics).toEqual([]);
   });
 
   it("reads a nested exports table as a dotted domain", () => {

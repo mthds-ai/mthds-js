@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Removed
+
+- **`collectAllExportedPipes()` helper**: the function that listed every pipe name of a manifest's `[exports]` tree is gone. Nothing has called it since the rule that a `main_pipe` be listed there was dropped, and no entry point of the package exported it.
+
 ## [v0.48.1] - 2026-12-18
 
 ### Fixed

@@ -91,9 +91,14 @@ const NEIGHBOURS: [string, string][] = [
     `[concept.A]\na = """\n[pipe.c.outcomes]\n1 = "p"\n\\"""\n9 = "p" """`,
   ],
   ["a multi-line literal string holding other quotes", `[concept.A]\na = '''\n"""\n1 = 'p' "\\'''`],
+  // One row per kind of quote: in one row, the quotes left unread paired up and hid the fault.
   [
-    "multi-line strings ending with quotes of their own",
-    `[concept.A]\na = { b = """x"""", 5 = """"y""""", 4 = '''z'''', 3 = '''''z''''' }`,
+    "double-quoted multi-line strings ending with quotes of their own",
+    `[concept.A]\na = """x""""\nb = """y"""""`,
+  ],
+  [
+    "single-quoted multi-line strings ending with quotes of their own",
+    `[concept.A]\na = '''x''''\nb = '''y'''''`,
   ],
   [
     "array lines that look like headers",

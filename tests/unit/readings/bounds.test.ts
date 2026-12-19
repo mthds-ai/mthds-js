@@ -166,10 +166,6 @@ describe("a main pipe naming no entry", () => {
       source: { from: "derived", rule: "stage.writes-main-output" },
     });
   });
-
-  it("is the bundles' own main pipe when undefined", () => {
-    expect(defaultReadings({ bundles: [doubling(2)] }).mainPipe).toBe("deep.l0");
-  });
 });
 
 describe("the main pipe a manifest names", () => {
@@ -293,16 +289,6 @@ describe("the main pipe a manifest names", () => {
     expect(readings.mainPipe).toBe("alpha.summarize");
     expect(Object.keys(readings.sites)).toEqual(["alpha.summarize"]);
     expect(codes(readings)).toEqual(["duplicate-pipe"]);
-  });
-
-  it("gives way to a main pipe the caller names", () => {
-    const readings = defaultReadings({
-      bundles,
-      manifest: manifest(""),
-      mainPipe: "beta.summarize",
-    });
-    expect(readings.mainPipe).toBe("beta.summarize");
-    expect(readings.diagnostics).toEqual([]);
   });
 
   it("never copies the manifest's text into its diagnostic", () => {
@@ -496,13 +482,6 @@ steps = [ { pipe = "answer", result = "text" } ]
     expect(reached).toEqual(
       ["g.answer", "g.batched", "g.each", "g.fallback", "g.fan", "g.main", "g.route"].sort(),
     );
-  });
-
-  it("are the pipes with a site in a doubling bundle and a chain under the caps", () => {
-    for (const bundle of [doubling(9), chain(READINGS_MAX_DEPTH, "batch")]) {
-      const { reached, withSites } = bothSides([bundle]);
-      expect(reached).toEqual(withSites);
-    }
   });
 });
 

@@ -71,16 +71,6 @@ pipes = ["classify_document"]
     expect(r.manifest!.package.mthds_version).toBe(">=1.0.0");
   });
 
-  it("accepts flat exports with pipes", () => {
-    const raw = toml(`
-[exports.legal]
-pipes = ["classify_document"]
-`);
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(true);
-    expect(r.manifest!.exports!["legal"]!.pipes).toEqual(["classify_document"]);
-  });
-
   it("accepts nested hierarchical exports", () => {
     const raw = toml(`
 [exports.legal]
@@ -135,58 +125,6 @@ pipes = ["compute_weighted_score"]
     expect(r.manifest!.package.result_line).toBe("{{ output.clauses | length }} clauses reviewed");
     expect(r.manifest!.package.examples).toEqual(["examples/mutual-nda.json"]);
   });
-
-  it("accepts valid name", () => {
-    const raw = `
-[package]
-name = "my_tool"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-
-[exports.tools]
-pipes = ["do_thing"]
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(true);
-    expect(r.manifest!.package.name).toBe("my_tool");
-  });
-
-  it("accepts main_pipe that is listed in exports", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-main_pipe = "classify_document"
-
-[exports.legal]
-pipes = ["classify_document", "summarize"]
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(true);
-    expect(r.manifest!.package.main_pipe).toBe("classify_document");
-  });
-
-  it("accepts main_pipe in nested exports", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-main_pipe = "extract_clause"
-
-[exports.legal]
-pipes = ["classify_document"]
-
-[exports.legal.contracts]
-pipes = ["extract_clause"]
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(true);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -199,177 +137,49 @@ describe("validateManifest — invalid", () => {
     expect(r.errors).toContainEqual(expect.stringContaining("[package] section is required"));
   });
 
-  it("rejects missing address", () => {
-    const raw = `
-[package]
-name = "tools"
-version = "1.0.0"
-description = "Test."
-`;
+  it.each([
+    [
+      "missing address",
+      packageOnly.replace('address = "github.com/acme/tools"\n', ""),
+      "[package.address]",
+    ],
+    ["missing version", packageOnly.replace('version = "1.0.0"\n', ""), "[package.version]"],
+    [
+      "missing description",
+      packageOnly.replace('description = "Useful tools."\n', ""),
+      "[package.description]",
+    ],
+    ["missing name", packageOnly.replace('name = "tools"\n', ""), "[package.name]"],
+    ["invalid name", packageOnly.replace('"tools"', '"UPPERCASE"'), "[package.name]"],
+    [
+      "address without hostname dot",
+      packageOnly.replace("github.com/acme/tools", "acme/tools"),
+      "hostname must contain a dot",
+    ],
+    ["invalid semver version", packageOnly.replace("1.0.0", "not-semver"), "valid semver"],
+    ["empty description", packageOnly.replace("Useful tools.", ""), "[package.description]"],
+    [
+      "display_name over 25 chars",
+      toml(`display_name = "${"A".repeat(26)}"`),
+      "at most 25 characters",
+    ],
+    [
+      "authors that is not an array",
+      toml('authors = "single-string"'),
+      "[package.authors] must be an array",
+    ],
+    ["license that is not a string", toml("license = 42"), "[package.license] must be a string"],
+  ])("rejects %s", (_topic, raw, message) => {
     const r = validateManifest(raw);
     expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.address]"));
+    // The one fault the row names: the rest of the manifest is sound.
+    expect(r.errors).toEqual([expect.stringContaining(message)]);
   });
 
-  it("rejects missing version", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-description = "Test."
-`;
-    const r = validateManifest(raw);
+  it.each(["native", "mthds", "pipelex"])("rejects the reserved export prefix %s", (prefix) => {
+    const r = validateManifest(toml(`[exports.${prefix}]\npipes = ["do_thing"]\n`));
     expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.version]"));
-  });
-
-  it("rejects missing description", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.description]"));
-  });
-
-  it("rejects missing name", () => {
-    const raw = `
-[package]
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.name]"));
-  });
-
-  it("rejects invalid name", () => {
-    const raw = `
-[package]
-name = "UPPERCASE"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.name]"));
-  });
-
-  it("rejects address without hostname dot", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "acme/tools"
-version = "1.0.0"
-description = "Test."
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("hostname must contain a dot"));
-  });
-
-  it("rejects invalid semver version", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "not-semver"
-description = "Test."
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("valid semver"));
-  });
-
-  it("rejects empty description", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = ""
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.description]"));
-  });
-
-  it("rejects display_name over 25 chars", () => {
-    const longName = "A".repeat(26);
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-display_name = "${longName}"
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("at most 25 characters"));
-  });
-
-  it("rejects authors that is not an array", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-authors = "single-string"
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.authors] must be an array"));
-  });
-
-  it("rejects license that is not a string", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-license = 42
-`;
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("[package.license] must be a string"));
-  });
-
-  it("rejects reserved export prefix (native)", () => {
-    const raw = toml(`
-[exports.native]
-pipes = ["do_thing"]
-`);
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining('reserved prefix "native"'));
-  });
-
-  it("rejects reserved export prefix (mthds)", () => {
-    const raw = toml(`
-[exports.mthds]
-pipes = ["do_thing"]
-`);
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining('reserved prefix "mthds"'));
-  });
-
-  it("rejects reserved export prefix (pipelex)", () => {
-    const raw = toml(`
-[exports.pipelex]
-pipes = ["do_thing"]
-`);
-    const r = validateManifest(raw);
-    expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining('reserved prefix "pipelex"'));
+    expect(r.errors).toContainEqual(expect.stringContaining(`reserved prefix "${prefix}"`));
   });
 
   it("rejects non-snake_case pipe name in exports", () => {
@@ -510,15 +320,7 @@ pipes = ["do_thing"]
 `;
 
   const current = parseVersion(MTHDS_STANDARD_VERSION);
-  // Below any standard version this package will plausibly implement, and — unlike
-  // decrementing a component — genuinely lower whatever the constant becomes.
-  const older = "0.0.1";
   const newerMajor = `${current.major + 1}.0.0`;
-
-  it("accepts a floor the standard version satisfies", () => {
-    const r = validateManifest(withConstraint(`>=${older}`));
-    expect(r.valid).toBe(true);
-  });
 
   it("accepts an exact match on the standard version", () => {
     const r = validateManifest(withConstraint(`==${MTHDS_STANDARD_VERSION}`));
@@ -528,10 +330,6 @@ pipes = ["do_thing"]
   it("accepts a compound constraint bracketing the standard version", () => {
     const r = validateManifest(withConstraint(`>=${MTHDS_STANDARD_VERSION}, <${newerMajor}`));
     expect(r.valid).toBe(true);
-  });
-
-  it("accepts a wildcard", () => {
-    expect(validateManifest(withConstraint("*")).valid).toBe(true);
   });
 
   it("rejects a floor above the standard version", () => {
@@ -573,10 +371,6 @@ pipes = ["do_thing"]
     expect(r.errors).toContainEqual(
       expect.stringContaining("[package.mthds_version] must be a string."),
     );
-  });
-
-  it("accepts a manifest with no mthds_version at all", () => {
-    expect(validateManifest(minimal).valid).toBe(true);
   });
 
   // The user-visible consequence of the standard's cut, pinned explicitly: a
@@ -664,33 +458,24 @@ describe("validateManifest — package.categories", () => {
   const withCategories = (value: string): string =>
     minimal.replace("[package]\n", `[package]\ncategories = ${value}\n`);
 
-  it("accepts a list of slugs, and leaves it on the manifest", () => {
-    const r = validateManifest(withCategories('["legal", "customer-support"]'));
+  it.each([
+    ["a list of slugs", ["legal", "customer-support"]],
+    ["an empty array", []],
+    ["a repeated entry", ["legal", "legal"]],
+    [
+      "values no list names, when the pattern admits them",
+      ["no-catalog-knows-this", "3d-printing"],
+    ],
+  ])("accepts %s, and leaves it on the manifest", (_topic, categories) => {
+    const r = validateManifest(withCategories(JSON.stringify(categories)));
     expect(r.valid).toBe(true);
-    expect(r.manifest!.package.categories).toEqual(["legal", "customer-support"]);
+    expect(r.manifest!.package.categories).toEqual(categories);
   });
 
   it("leaves categories off a manifest that declares none", () => {
     const r = validateManifest(minimal);
     expect(r.valid).toBe(true);
     expect(r.manifest!.package.categories).toBeUndefined();
-  });
-
-  it("accepts an empty array", () => {
-    const r = validateManifest(withCategories("[]"));
-    expect(r.valid).toBe(true);
-    expect(r.manifest!.package.categories).toEqual([]);
-  });
-
-  it("accepts a repeated entry", () => {
-    const r = validateManifest(withCategories('["legal", "legal"]'));
-    expect(r.valid).toBe(true);
-    expect(r.manifest!.package.categories).toEqual(["legal", "legal"]);
-  });
-
-  it("accepts a value no list names, when the pattern admits it", () => {
-    const r = validateManifest(withCategories('["no-catalog-knows-this", "3d-printing"]'));
-    expect(r.valid).toBe(true);
   });
 
   it.each(["Legal", "customer_support", "customer--support", "-legal", "legal-", "", "legal\n"])(

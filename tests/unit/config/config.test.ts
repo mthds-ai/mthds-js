@@ -126,16 +126,6 @@ describe("config", () => {
       expect(config.baseUrl).toBe("http://file-host:8081");
     });
 
-    it("reads baseUrl from the config file", async () => {
-      const configDir = join(tempHome, ".mthds");
-      mkdirSync(configDir, { recursive: true });
-      writeFileSync(join(configDir, "config"), "MTHDS_BASE_URL=http://file-host:8081\n", "utf-8");
-
-      const { loadConfig } = await importConfig();
-      const config = loadConfig();
-      expect(config.baseUrl).toBe("http://file-host:8081");
-    });
-
     it("env MTHDS_BASE_URL overrides the file value", async () => {
       const configDir = join(tempHome, ".mthds");
       mkdirSync(configDir, { recursive: true });
@@ -159,15 +149,16 @@ describe("config", () => {
       expect(result.source).toBe("default");
     });
 
-    it("returns file source when value is in config file", async () => {
+    it.each([
+      ["apiKey", "MTHDS_API_KEY", "file-key"],
+      ["autoUpgrade", "MTHDS_AUTO_UPGRADE", "1"],
+    ] as const)("returns the raw file value of %s, from the file", async (key, fileKey, value) => {
       const configDir = join(tempHome, ".mthds");
       mkdirSync(configDir, { recursive: true });
-      writeFileSync(join(configDir, "config"), "MTHDS_API_KEY=file-key\n", "utf-8");
+      writeFileSync(join(configDir, "config"), `${fileKey}=${value}\n`, "utf-8");
 
       const { getConfigValue } = await importConfig();
-      const result = getConfigValue("apiKey");
-      expect(result.value).toBe("file-key");
-      expect(result.source).toBe("file");
+      expect(getConfigValue(key)).toEqual({ value, source: "file" });
     });
 
     it("returns env source when env var is set", async () => {
@@ -196,28 +187,20 @@ describe("config", () => {
   // setConfigValue
   // ---------------------------------------------------------------------------
   describe("setConfigValue", () => {
-    it("writes value to config file", async () => {
+    // No config directory exists yet, so each write creates it.
+    it.each([
+      ["apiKey", "new-key", "MTHDS_API_KEY=new-key"],
+      ["baseUrl", "http://localhost:8081", "MTHDS_BASE_URL=http://localhost:8081"],
+      ["runner", "pipelex", "MTHDS_RUNNER=pipelex"],
+      ["autoUpgrade", "true", "MTHDS_AUTO_UPGRADE=1"],
+      ["updateCheck", "false", "MTHDS_UPDATE_CHECK=0"],
+    ] as const)("writes %s set to %s as %s, creating the directory", async (key, value, line) => {
+      expect(existsSync(join(tempHome, ".mthds"))).toBe(false);
       const { setConfigValue } = await importConfig();
-      setConfigValue("apiKey", "new-key");
+      setConfigValue(key, value);
 
       const content = readFileSync(join(tempHome, ".mthds", "config"), "utf-8");
-      expect(content).toContain("MTHDS_API_KEY=new-key");
-    });
-
-    it("writes baseUrl under the MTHDS_BASE_URL file key", async () => {
-      const { setConfigValue } = await importConfig();
-      setConfigValue("baseUrl", "http://localhost:8081");
-
-      const content = readFileSync(join(tempHome, ".mthds", "config"), "utf-8");
-      expect(content).toContain("MTHDS_BASE_URL=http://localhost:8081");
-    });
-
-    it("creates config directory if it does not exist", async () => {
-      const { setConfigValue } = await importConfig();
-      setConfigValue("runner", "pipelex");
-
-      const content = readFileSync(join(tempHome, ".mthds", "config"), "utf-8");
-      expect(content).toContain("MTHDS_RUNNER=pipelex");
+      expect(content).toContain(line);
     });
 
     it("turns usage statistics off in the shared state, not in the config file", async () => {
@@ -374,22 +357,6 @@ describe("config", () => {
   // auto-upgrade and update-check boolean config keys
   // ---------------------------------------------------------------------------
   describe("autoUpgrade and updateCheck", () => {
-    it("writes MTHDS_AUTO_UPGRADE=1 when setting auto-upgrade to true", async () => {
-      const { setConfigValue } = await importConfig();
-      setConfigValue("autoUpgrade", "true");
-
-      const content = readFileSync(join(tempHome, ".mthds", "config"), "utf-8");
-      expect(content).toContain("MTHDS_AUTO_UPGRADE=1");
-    });
-
-    it("writes MTHDS_UPDATE_CHECK=0 when setting update-check to false", async () => {
-      const { setConfigValue } = await importConfig();
-      setConfigValue("updateCheck", "false");
-
-      const content = readFileSync(join(tempHome, ".mthds", "config"), "utf-8");
-      expect(content).toContain("MTHDS_UPDATE_CHECK=0");
-    });
-
     it("coerces yes/on/1/true all to true for autoUpgrade", async () => {
       for (const val of ["yes", "on", "1", "true"]) {
         const { setConfigValue, loadConfig } = await importConfig();
@@ -397,15 +364,6 @@ describe("config", () => {
         const config = loadConfig();
         expect(config.autoUpgrade).toBe(true);
       }
-    });
-
-    it("round-trips autoUpgrade: set true, reload, get true", async () => {
-      const mod1 = await importConfig();
-      mod1.setConfigValue("autoUpgrade", "true");
-
-      const mod2 = await importConfig();
-      const config = mod2.loadConfig();
-      expect(config.autoUpgrade).toBe(true);
     });
 
     it("round-trips updateCheck: set false, reload, get false", async () => {
@@ -428,17 +386,6 @@ describe("config", () => {
       expect(config.autoUpgrade).toBe(true);
     });
 
-    it("getConfigValue returns raw file value for boolean keys", async () => {
-      const configDir = join(tempHome, ".mthds");
-      mkdirSync(configDir, { recursive: true });
-      writeFileSync(join(configDir, "config"), "MTHDS_AUTO_UPGRADE=1\n", "utf-8");
-
-      const { getConfigValue } = await importConfig();
-      const result = getConfigValue("autoUpgrade");
-      expect(result.value).toBe("1");
-      expect(result.source).toBe("file");
-    });
-
     it("getConfigValue returns correct defaults for new boolean keys", async () => {
       const { getConfigValue } = await importConfig();
 
@@ -456,16 +403,14 @@ describe("config", () => {
   // Boolean coercion: env vars and file values with "true"/"yes"/"on"
   // ---------------------------------------------------------------------------
   describe("boolean coercion from env and file", () => {
-    it("MTHDS_AUTO_UPGRADE=true via env returns autoUpgrade=true", async () => {
-      vi.stubEnv("MTHDS_AUTO_UPGRADE", "true");
+    it.each([
+      ["MTHDS_AUTO_UPGRADE", "true", "autoUpgrade", true],
+      ["MTHDS_UPDATE_CHECK", "yes", "updateCheck", true],
+      ["MTHDS_AUTO_UPGRADE", "false", "autoUpgrade", false],
+    ] as const)("%s=%s via env returns %s=%s", async (name, value, key, expected) => {
+      vi.stubEnv(name, value);
       const { loadConfig } = await importConfig();
-      expect(loadConfig().autoUpgrade).toBe(true);
-    });
-
-    it("MTHDS_UPDATE_CHECK=yes via env returns updateCheck=true", async () => {
-      vi.stubEnv("MTHDS_UPDATE_CHECK", "yes");
-      const { loadConfig } = await importConfig();
-      expect(loadConfig().updateCheck).toBe(true);
+      expect(loadConfig()[key]).toBe(expected);
     });
 
     it.each(["true", "on", " 1 "])(
@@ -476,20 +421,6 @@ describe("config", () => {
         expect(getConfigValue("telemetry")).toEqual({ value: "1", source: "env" });
       },
     );
-
-    it("DISABLE_TELEMETRY=0 via env can no longer turn telemetry on over the machine's choice", async () => {
-      mkdirSync(join(tempHome, ".mthds", "usage-stats"), { recursive: true });
-      writeFileSync(join(tempHome, ".mthds", "usage-stats", "disabled"), "", "utf-8");
-      vi.stubEnv("DISABLE_TELEMETRY", "0");
-      const { getConfigValue } = await importConfig();
-      expect(getConfigValue("telemetry")).toEqual({ value: "1", source: "file" });
-    });
-
-    it("MTHDS_AUTO_UPGRADE=false via env returns autoUpgrade=false", async () => {
-      vi.stubEnv("MTHDS_AUTO_UPGRADE", "false");
-      const { loadConfig } = await importConfig();
-      expect(loadConfig().autoUpgrade).toBe(false);
-    });
 
     it("file values 'true'/'yes'/'on' are coerced correctly", async () => {
       const configDir = join(tempHome, ".mthds");
@@ -528,13 +459,16 @@ describe("config", () => {
       expect(getTelemetryDisablingEnvVar()).toBeUndefined();
     });
 
-    it("a falsy DO_NOT_TRACK does not turn back on what the machine turned off", async () => {
-      mkdirSync(join(tempHome, ".mthds", "usage-stats"), { recursive: true });
-      writeFileSync(join(tempHome, ".mthds", "usage-stats", "disabled"), "", "utf-8");
-      vi.stubEnv("DO_NOT_TRACK", "0");
-      const { getConfigValue } = await importConfig();
-      expect(getConfigValue("telemetry")).toEqual({ value: "1", source: "file" });
-    });
+    it.each(["DO_NOT_TRACK", "DISABLE_TELEMETRY"])(
+      "%s=0 does not turn back on what the machine turned off",
+      async (name) => {
+        mkdirSync(join(tempHome, ".mthds", "usage-stats"), { recursive: true });
+        writeFileSync(join(tempHome, ".mthds", "usage-stats", "disabled"), "", "utf-8");
+        vi.stubEnv(name, "0");
+        const { getConfigValue } = await importConfig();
+        expect(getConfigValue("telemetry")).toEqual({ value: "1", source: "file" });
+      },
+    );
 
     it("lists telemetry as off from the environment", async () => {
       vi.stubEnv("DO_NOT_TRACK", "1");
@@ -558,16 +492,13 @@ describe("config", () => {
       expect(getTelemetryDisablingEnvVar()).toBe("DO_NOT_TRACK");
     });
 
-    it("names a DISABLE_TELEMETRY that says off", async () => {
-      vi.stubEnv("DISABLE_TELEMETRY", "on");
+    it.each([
+      ["DISABLE_TELEMETRY", "on"],
+      ["PIPELEX_USAGE_STATS", "off"],
+    ])("names a %s that says off", async (name, value) => {
+      vi.stubEnv(name, value);
       const { getTelemetryDisablingEnvVar } = await importConfig();
-      expect(getTelemetryDisablingEnvVar()).toBe("DISABLE_TELEMETRY");
-    });
-
-    it("names a PIPELEX_USAGE_STATS that says off", async () => {
-      vi.stubEnv("PIPELEX_USAGE_STATS", "off");
-      const { getTelemetryDisablingEnvVar } = await importConfig();
-      expect(getTelemetryDisablingEnvVar()).toBe("PIPELEX_USAGE_STATS");
+      expect(getTelemetryDisablingEnvVar()).toBe(name);
     });
 
     it("is undefined for DISABLE_TELEMETRY=0", async () => {

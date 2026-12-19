@@ -85,19 +85,19 @@ beforeEach(() => {
 });
 
 describe.each(COMMANDS)("mthds %s", (_name, command) => {
-  it("hands --dry-run, --mock-inputs and --local to the pipelex runner", async () => {
+  it.each([
+    [
+      "--dry-run, --mock-inputs and --local",
+      { dryRun: true, mockInputs: true, local: true },
+      { dryRun: true, mockInputs: true, hosted: false },
+    ],
+    ["--hosted", { hosted: true }, { hosted: true }],
+  ])("hands %s to the pipelex runner", async (_flags, options, handed) => {
     useRunner("pipelex");
-    await command(BUNDLE_PATH, { dryRun: true, mockInputs: true, local: true });
+    await command(BUNDLE_PATH, options);
 
     expect(execute).toHaveBeenCalledOnce();
-    expect(execute.mock.calls[0]![1]).toEqual({ dryRun: true, mockInputs: true, hosted: false });
-  });
-
-  it("hands --hosted to the pipelex runner", async () => {
-    useRunner("pipelex");
-    await command(BUNDLE_PATH, { hosted: true });
-
-    expect(execute.mock.calls[0]![1]).toMatchObject({ hosted: true });
+    expect(execute.mock.calls[0]![1]).toEqual(handed);
   });
 
   it("refuses --dry-run on the API runner and starts nothing", async () => {

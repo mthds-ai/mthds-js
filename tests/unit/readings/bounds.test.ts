@@ -109,6 +109,7 @@ describe("the cap on sites", () => {
   it("reads a method under the cap whole, with no diagnostic", () => {
     const readings = defaultReadings({ bundles: [doubling(9)] });
     expect(Object.keys(readings.sites)).toHaveLength(2 ** 10 - 1);
+    expect(readings.pipes["deep.l9"].sites).toHaveLength(2 ** 9);
     expect(readings.diagnostics).toEqual([]);
   });
 

@@ -1122,7 +1122,7 @@ describe("MthdsApiClient.validate", () => {
         bundle_blueprint: { domain: "x" },
         graph_spec: null,
         pipe_io_contracts: {},
-        validated_pipes: [],
+        validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
         pending_signatures: [],
         is_runnable: true,
       }),
@@ -1134,6 +1134,12 @@ describe("MthdsApiClient.validate", () => {
     if (report.is_valid === false) throw new Error("expected a valid report");
     expect(report.bundle_blueprint).toEqual({ domain: "x" });
     expect(report.is_runnable).toBe(true);
+    // The fields the protocol does not name reach the caller as the server sent them.
+    expect(report).toMatchObject({
+      graph_spec: null,
+      validated_pipes: [{ pipe_ref: "x.greet", status: "SUCCESS" }],
+      pending_signatures: [],
+    });
     const [url, init] = fetchSpy.mock.calls[0]!;
     expect(url).toBe("http://localhost:8081/v1/validate");
     expect(JSON.parse((init as RequestInit).body as string)).toEqual({

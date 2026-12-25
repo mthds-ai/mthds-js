@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+### Changed
+
+- **An inputs template shows one example element for a `Concept[N]` slot (Breaking)**: `projectInputsTemplate` and `renderInputsTemplate` wrote the element N times, and now write it once, as they do for `Concept[]`, so a template is short whatever count a slot declares. Whoever fills the template in repeats the element, since a run takes exactly N. The `# concept: Concept[N]` comment of the compact TOML states that count, and for the other renderings it is the descriptor's `item_count`.
+
 ### Removed
 
 - **`collectAllExportedPipes()` helper**: the function that listed every pipe name of a manifest's `[exports]` tree is gone. Nothing has called it since the rule that a `main_pipe` be listed there was dropped, and no entry point of the package exported it.

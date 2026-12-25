@@ -47,8 +47,10 @@
  *
  * A list renders one example element whatever count it declares, as the engine's
  * own template does, so a template's size follows the method's text and never a
- * number written in it. The `# concept: Concept[N]` comment of the TOML shape
- * states the count.
+ * number written in it. A run takes exactly `N` elements for a `Concept[N]` slot,
+ * so whoever fills the template in repeats the example first. The `# concept:
+ * Concept[N]` comment of the compact TOML states the count, and for the other
+ * renderings it is the descriptor's `item_count`.
  *
  * Every switch over `FieldKind` here is exhaustive and carries no default arm,
  * deliberately: a kind added to the standard breaks this module where the rule

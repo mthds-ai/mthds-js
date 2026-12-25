@@ -388,7 +388,7 @@ export function projectValue(node: InputFormItem, name: string): TemplateValue {
         node.fields.map((member) => [member.name, projectValue(member, member.name)]),
       );
     case "list":
-      return repeatElements(node.item_count, () => projectValue(node.item, `${name}_item`));
+      return [projectValue(node.item, `${name}_item`)];
     case "unknown":
       return {};
   }
@@ -432,27 +432,13 @@ function leafPlaceholder(node: InputFormItem, name: string): TemplateValue {
   }
 }
 
-/**
- * A list's elements: its declared count, or one example for a variable list.
- *
- * Each repetition is projected afresh, never one value repeated: the elements of a
- * fixed `Concept[N]` slot are identical in content and must be distinct objects,
- * or filling the first entry of the returned template fills every other one with it.
- */
-function repeatElements(
-  itemCount: number | undefined,
-  projectElement: () => TemplateValue,
-): TemplateValue[] {
-  return Array.from({ length: itemCount ?? 1 }, () => projectElement());
-}
-
 /** The `content` half of one slot's envelope — what the concept carries at that position. */
 function slotContent(node: InputFormItem, name: string): TemplateValue {
   const contentKey = slotContentKey(node);
   if (contentKey !== null) return { [contentKey]: leafPlaceholder(node, contentKey) };
   switch (node.kind) {
     case "list":
-      return repeatElements(node.item_count, () => slotContent(node.item, `${name}_item`));
+      return [slotContent(node.item, `${name}_item`)];
     case "object":
     case "unknown":
     case "text":
@@ -506,7 +492,7 @@ function compactSlot(field: InputFormField): TemplateValue {
   }
   switch (field.kind) {
     case "list":
-      return repeatElements(field.item_count, () => compactValue(field.item, `${field.name}_item`));
+      return [compactValue(field.item, `${field.name}_item`)];
     case "object":
     case "unknown":
     case "text":

@@ -1307,6 +1307,50 @@ export const INPUT_FORM_FIXTURE: InputForm = {
           },
         ],
       },
+      {
+        kind: "list",
+        name: "bookmarks",
+        concept_ref: "input_semantics_scaffold.Bookmark",
+        description:
+          "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
+        required: true,
+        presence: "plain",
+        gating: false,
+        item: {
+          kind: "object",
+          concept_ref: "input_semantics_scaffold.Bookmark",
+          description:
+            "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
+          required: true,
+          fields: [
+            {
+              kind: "text",
+              name: "url",
+              description: "SCAFFOLD_desc_field_url: a required text field merely NAMED url",
+              required: true,
+            },
+            {
+              kind: "text",
+              name: "homepage_url",
+              description:
+                "SCAFFOLD_desc_field_homepage_url: an optional text field whose name ENDS in _url",
+              required: false,
+            },
+            {
+              kind: "text",
+              name: "label",
+              description: "SCAFFOLD_desc_field_label: ordinary required text beside them",
+              required: true,
+            },
+            {
+              kind: "text",
+              name: "shelf_note",
+              description: "SCAFFOLD_desc_field_shelf_note: ordinary optional text beside them",
+              required: false,
+            },
+          ],
+        },
+      },
     ],
   },
   "input_semantics_scaffold.scaffold_fixed_batch": {
@@ -1391,50 +1435,6 @@ export const INPUT_FORM_FIXTURE: InputForm = {
           ],
         },
         item_count: 2,
-      },
-      {
-        kind: "list",
-        name: "bookmarks",
-        concept_ref: "input_semantics_scaffold.Bookmark",
-        description:
-          "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
-        required: true,
-        presence: "plain",
-        gating: false,
-        item: {
-          kind: "object",
-          concept_ref: "input_semantics_scaffold.Bookmark",
-          description:
-            "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
-          required: true,
-          fields: [
-            {
-              kind: "text",
-              name: "url",
-              description: "SCAFFOLD_desc_field_url: a required text field merely NAMED url",
-              required: true,
-            },
-            {
-              kind: "text",
-              name: "homepage_url",
-              description:
-                "SCAFFOLD_desc_field_homepage_url: an optional text field whose name ENDS in _url",
-              required: false,
-            },
-            {
-              kind: "text",
-              name: "label",
-              description: "SCAFFOLD_desc_field_label: ordinary required text beside them",
-              required: true,
-            },
-            {
-              kind: "text",
-              name: "shelf_note",
-              description: "SCAFFOLD_desc_field_shelf_note: ordinary optional text beside them",
-              required: false,
-            },
-          ],
-        },
       },
     ],
   },

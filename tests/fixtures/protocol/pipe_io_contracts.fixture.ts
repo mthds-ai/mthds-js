@@ -3676,6 +3676,61 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
           type: "object",
         },
       },
+      bookmarks: {
+        concept_ref: "input_semantics_scaffold.Bookmark",
+        presence: "plain",
+        multiplicity: "variable",
+        item_count: null,
+        json_schema: {
+          type: "array",
+          items: {
+            description:
+              "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
+            properties: {
+              url: {
+                description: "SCAFFOLD_desc_field_url: a required text field merely NAMED url",
+                title: "Url",
+                type: "string",
+              },
+              homepage_url: {
+                anyOf: [
+                  {
+                    type: "string",
+                  },
+                  {
+                    type: "null",
+                  },
+                ],
+                default: null,
+                description:
+                  "SCAFFOLD_desc_field_homepage_url: an optional text field whose name ENDS in _url",
+                title: "Homepage Url",
+              },
+              label: {
+                description: "SCAFFOLD_desc_field_label: ordinary required text beside them",
+                title: "Label",
+                type: "string",
+              },
+              shelf_note: {
+                anyOf: [
+                  {
+                    type: "string",
+                  },
+                  {
+                    type: "null",
+                  },
+                ],
+                default: null,
+                description: "SCAFFOLD_desc_field_shelf_note: ordinary optional text beside them",
+                title: "Shelf Note",
+              },
+            },
+            required: ["url", "label"],
+            title: "input_semantics_scaffold.Bookmark",
+            type: "object",
+          },
+        },
+      },
     },
     output: {
       concept_ref: "native.Text",
@@ -4071,61 +4126,6 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
           },
           minItems: 2,
           maxItems: 2,
-        },
-      },
-      bookmarks: {
-        concept_ref: "input_semantics_scaffold.Bookmark",
-        presence: "plain",
-        multiplicity: "variable",
-        item_count: null,
-        json_schema: {
-          type: "array",
-          items: {
-            description:
-              "SCAFFOLD_desc_concept_Bookmark: a shelf reference whose text fields are named like links",
-            properties: {
-              url: {
-                description: "SCAFFOLD_desc_field_url: a required text field merely NAMED url",
-                title: "Url",
-                type: "string",
-              },
-              homepage_url: {
-                anyOf: [
-                  {
-                    type: "string",
-                  },
-                  {
-                    type: "null",
-                  },
-                ],
-                default: null,
-                description:
-                  "SCAFFOLD_desc_field_homepage_url: an optional text field whose name ENDS in _url",
-                title: "Homepage Url",
-              },
-              label: {
-                description: "SCAFFOLD_desc_field_label: ordinary required text beside them",
-                title: "Label",
-                type: "string",
-              },
-              shelf_note: {
-                anyOf: [
-                  {
-                    type: "string",
-                  },
-                  {
-                    type: "null",
-                  },
-                ],
-                default: null,
-                description: "SCAFFOLD_desc_field_shelf_note: ordinary optional text beside them",
-                title: "Shelf Note",
-              },
-            },
-            required: ["url", "label"],
-            title: "input_semantics_scaffold.Bookmark",
-            type: "object",
-          },
         },
       },
     },

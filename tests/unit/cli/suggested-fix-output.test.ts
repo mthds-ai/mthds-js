@@ -181,7 +181,7 @@ describe("mthds CLI prints a validation item's suggested fix", () => {
 
 // A run route refuses an invalid method with a 422 problem document listing its items,
 // which the API runner raises as an `ApiResponseError` carrying the problem whole.
-function runRefusal(errors: ProblemItem[] | undefined): ApiResponseError {
+function runRefusal(errors: ProblemItem[]): ApiResponseError {
   const problem: Problem = {
     type: "https://mthds.ai/errors/method.invalid",
     title: "The method does not validate",
@@ -191,7 +191,7 @@ function runRefusal(errors: ProblemItem[] | undefined): ApiResponseError {
     domain: "method",
     retry: "no",
     next_step: { kind: "change_method", detail: "Fix each fault the errors list." },
-    ...(errors === undefined ? {} : { errors }),
+    errors,
   };
   return new ApiResponseError(problem, {
     apiUrl: "http://localhost:8081",
@@ -224,21 +224,6 @@ describe("mthds run prints a refused run's problem items", () => {
         MODEL_LINE,
         `  ${FIX_LINE}`,
         `- method.pipe_unresolved: ${NO_FIX_ITEM.detail} (pipe 'main')`,
-      ].join("\n"),
-    ]);
-  });
-
-  it("prints a refusal with no items as the route that answered and the problem's members alone", async () => {
-    useRunner({ type: "api", runAndWait: vi.fn().mockRejectedValue(runRefusal(undefined)) });
-
-    await expect(runPipe("demo.main", {})).rejects.toThrow("__exit__");
-
-    expect(errorLines()).toEqual([
-      [
-        "The method does not validate: The method is invalid and was not run.",
-        "POST /v1/execute failed (422 Unprocessable Entity).",
-        "Next step: Fix each fault the errors list.",
-        "Code: method.invalid (domain method, retry no)",
       ].join("\n"),
     ]);
   });

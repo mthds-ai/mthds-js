@@ -244,42 +244,6 @@ describe("MthdsApiClient.runAndWait on the Pipelex Hosted API", () => {
     expect(e.problem.pipeline_run_id).toBe(RUN_ID);
   });
 
-  it("waits out a status read the runtime answers 503, then follows the run to its end", async () => {
-    routeFetch({
-      "GET /v1/version": [() => versionOf("pipelex-hosted")],
-      "POST /v1/start": [() => jsonResponse(202, { pipeline_run_id: RUN_ID })],
-      [`GET /v1/runs/${RUN_ID}/status`]: [
-        () => problemResponse(503, buildProblem("runtime.unavailable", {}, { status: 503 })),
-        () => jsonResponse(200, { status: "COMPLETED" }),
-      ],
-      [`GET /v1/runs/${RUN_ID}/results`]: [() => jsonResponse(200, RESULTS)],
-    });
-
-    const result = await makeClient().runAndWait({ pipe_code: "hello" }, fast);
-
-    expect(result.pipe_output.working_memory).toEqual(WORKING_MEMORY);
-  });
-
-  it("stops following, naming the run, once the wait outlasts its time limit", async () => {
-    routeFetch({
-      "GET /v1/version": [() => versionOf("pipelex-hosted")],
-      "POST /v1/start": [() => jsonResponse(202, { pipeline_run_id: RUN_ID })],
-      [`GET /v1/runs/${RUN_ID}/status`]: [() => jsonResponse(200, { status: "RUNNING" })],
-    });
-
-    const err = await makeClient()
-      .runAndWait({ pipe_code: "hello" }, { pollIntervalMs: 1, timeoutMs: 20 })
-      .then(
-        () => expect.fail("expected the call to throw"),
-        (e: unknown) => e,
-      );
-
-    expect(err).toBeInstanceOf(ProblemError);
-    const e = err as ProblemError;
-    expect(e.code).toBe("client.follow_failed");
-    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
-  });
-
   it("downloads a working memory the results read handed back by reference, without the API key", async () => {
     const link = "https://bucket.example.com/runs/run-42/working_memory.json?X-Amz-Signature=s";
     let linkHeaders: unknown;
@@ -489,31 +453,38 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
       headers: { "Content-Type": "application/problem+json", "Retry-After": retryAfter },
     });
 
-  it("waits out a rate limit on a status read, at the pace its Retry-After asks for (M1)", async () => {
-    const { at } = startedOnHosted({
-      [STATUS]: [rateLimited, () => jsonResponse(200, { status: "COMPLETED" })],
-      [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],
-    });
+  it.each([
+    // `refused` is which of the run's reads is refused, counted from its first.
+    [
+      "status",
+      {
+        refused: 0,
+        status: [rateLimited, () => jsonResponse(200, { status: "COMPLETED" })],
+        results: [() => jsonResponse(200, RESULTS)],
+      },
+    ],
+    [
+      "results",
+      {
+        refused: 1,
+        status: [() => jsonResponse(200, { status: "COMPLETED" })],
+        results: [rateLimited, () => jsonResponse(200, RESULTS)],
+      },
+    ],
+  ])(
+    "waits out a rate limit on a %s read, at the pace its Retry-After asks for (M1)",
+    async (_read, { refused, status, results }) => {
+      const { at } = startedOnHosted({ [STATUS]: status, [RESULTS_ROUTE]: results });
 
-    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
+      const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
 
-    expect((result as { pipe_output: unknown }).pipe_output).toEqual({
-      working_memory: WORKING_MEMORY,
-      pipeline_run_id: RUN_ID,
-    });
-    expect(at[1]! - at[0]!).toBeGreaterThanOrEqual(7_000);
-  });
-
-  it("waits out a rate limit on a results read too (M1)", async () => {
-    startedOnHosted({
-      [STATUS]: [() => jsonResponse(200, { status: "COMPLETED" })],
-      [RESULTS_ROUTE]: [rateLimited, () => jsonResponse(200, RESULTS)],
-    });
-
-    const result = await settle(makeClient().runAndWait({ pipe_code: "hello" }), 60_000);
-
-    expect((result as { pipeline_run_id: string }).pipeline_run_id).toBe(RUN_ID);
-  });
+      expect((result as { pipe_output: unknown }).pipe_output).toEqual({
+        working_memory: WORKING_MEMORY,
+        pipeline_run_id: RUN_ID,
+      });
+      expect(at[refused + 1]! - at[refused]!).toBeGreaterThanOrEqual(7_000);
+    },
+  );
 
   it("names the run, never inviting a second run, when a rate limit outlasts the wait (M1)", async () => {
     startedOnHosted({ [STATUS]: [rateLimited] });
@@ -556,8 +527,10 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
       120_000,
     );
 
+    expect(err).toBeInstanceOf(ProblemError);
     const e = err as ProblemError;
     expect(e.code).toBe("client.follow_failed");
+    expect(e.problem.pipeline_run_id).toBe(RUN_ID);
     expect(e.message).toContain(
       `Stopped following run ${RUN_ID} after 60 seconds: it has not ended`,
     );
@@ -629,6 +602,8 @@ describe("MthdsApiClient.runAndWait when reads of a started run fail", () => {
         () => unavailable("20"),
         () => unavailable("20"),
         () => unavailable("20"),
+        // Without a Retry-After, it is still waited out.
+        () => problemResponse(503, buildProblem("runtime.unavailable", {}, { status: 503 })),
         () => jsonResponse(200, { status: "COMPLETED" }),
       ],
       [RESULTS_ROUTE]: [() => jsonResponse(200, RESULTS)],

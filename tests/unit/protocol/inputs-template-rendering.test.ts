@@ -91,7 +91,7 @@ const SIGNATURES: SignatureCase[] = [
     expected: "input_semantics.Thing[]",
   },
   {
-    topic: "a fixed-count list states its count, which is the count the projection renders",
+    topic: "a fixed-count list states its count",
     field: {
       name: "two",
       kind: "list",
@@ -290,13 +290,31 @@ const FIXED_COUNT_SLOT: InputFormTopLevelField = {
   required: true,
   presence: "plain",
   gating: true,
-  item_count: 2,
+  item_count: 1_000_000,
   item: {
     kind: "object",
     concept_ref: "probe.Gadget",
     required: true,
     fields: [{ name: "label", kind: "text", required: true }],
   },
+};
+
+const NESTED_FIXED_COUNT_SLOT: InputFormTopLevelField = {
+  name: "gadget",
+  kind: "object",
+  concept_ref: "probe.Gadget",
+  required: true,
+  presence: "plain",
+  gating: true,
+  fields: [
+    {
+      name: "tags",
+      kind: "list",
+      required: true,
+      item_count: 1_000_000,
+      item: { kind: "text", required: true },
+    },
+  ],
 };
 
 /** A structure field typed `number` and nothing more — the float placeholder's own slot. */
@@ -497,22 +515,25 @@ describe("a verdict native's compact slot", () => {
   }
 });
 
-describe("each element of a fixed-count slot", () => {
+describe("a fixed-count slot", () => {
   for (const { explicit, label } of SHAPES) {
-    it(`is its own value in the ${label} shape`, () => {
-      // A `Concept[N]` slot renders N elements that are identical in content, and a template is a
-      // thing somebody fills IN: were they one repeated object, typing into the first entry of the
-      // returned mapping would type into every other one.
+    it(`shows one example element in the ${label} shape`, () => {
+      // A list shows one element whatever count it declares, so a template's size follows the
+      // method's text and never the number written in it. The slot's signature states the count.
       const template = projectInputsTemplate({ fields: [FIXED_COUNT_SLOT] }, { explicit });
       const slot = template[FIXED_COUNT_SLOT.name];
-      const elements = (explicit ? (slot as Record<string, unknown>).content : slot) as Record<
-        string,
-        unknown
-      >[];
-      expect(elements[0]).toEqual(elements[1]);
-      expect(elements[0]).not.toBe(elements[1]);
-      elements[0].label = "filled in by the caller";
-      expect(elements[1].label).not.toBe(elements[0].label);
+      const elements = (explicit ? (slot as Record<string, unknown>).content : slot) as unknown[];
+      expect(elements.length).toBe(1);
+      expect(elements).toEqual([{ label: "label_value" }]);
+    });
+
+    it(`shows one example element of a list inside a structure in the ${label} shape`, () => {
+      // The same rule below the top level, where a list is a field of the slot's own structure.
+      const template = projectInputsTemplate({ fields: [NESTED_FIXED_COUNT_SLOT] }, { explicit });
+      const slot = template[NESTED_FIXED_COUNT_SLOT.name] as Record<string, unknown>;
+      const content = (explicit ? slot.content : slot) as { tags: unknown[] };
+      expect(content.tags.length).toBe(1);
+      expect(content).toEqual({ tags: ["tags_item_value"] });
     });
   }
 });

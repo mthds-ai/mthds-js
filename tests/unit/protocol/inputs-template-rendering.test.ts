@@ -290,13 +290,31 @@ const FIXED_COUNT_SLOT: InputFormTopLevelField = {
   required: true,
   presence: "plain",
   gating: true,
-  item_count: 1000,
+  item_count: 1_000_000,
   item: {
     kind: "object",
     concept_ref: "probe.Gadget",
     required: true,
     fields: [{ name: "label", kind: "text", required: true }],
   },
+};
+
+const NESTED_FIXED_COUNT_SLOT: InputFormTopLevelField = {
+  name: "gadget",
+  kind: "object",
+  concept_ref: "probe.Gadget",
+  required: true,
+  presence: "plain",
+  gating: true,
+  fields: [
+    {
+      name: "tags",
+      kind: "list",
+      required: true,
+      item_count: 1_000_000,
+      item: { kind: "text", required: true },
+    },
+  ],
 };
 
 /** A structure field typed `number` and nothing more — the float placeholder's own slot. */
@@ -504,8 +522,18 @@ describe("a fixed-count slot", () => {
       // method's text and never the number written in it. The slot's signature states the count.
       const template = projectInputsTemplate({ fields: [FIXED_COUNT_SLOT] }, { explicit });
       const slot = template[FIXED_COUNT_SLOT.name];
-      const elements = explicit ? (slot as Record<string, unknown>).content : slot;
+      const elements = (explicit ? (slot as Record<string, unknown>).content : slot) as unknown[];
+      expect(elements.length).toBe(1);
       expect(elements).toEqual([{ label: "label_value" }]);
+    });
+
+    it(`shows one example element of a list inside a structure in the ${label} shape`, () => {
+      // The same rule below the top level, where a list is a field of the slot's own structure.
+      const template = projectInputsTemplate({ fields: [NESTED_FIXED_COUNT_SLOT] }, { explicit });
+      const slot = template[NESTED_FIXED_COUNT_SLOT.name] as Record<string, unknown>;
+      const content = (explicit ? slot.content : slot) as { tags: unknown[] };
+      expect(content.tags.length).toBe(1);
+      expect(content).toEqual({ tags: ["tags_item_value"] });
     });
   }
 });

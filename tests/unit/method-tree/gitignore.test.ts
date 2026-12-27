@@ -12,18 +12,25 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { listMethodTree, MethodTreeError } from "../../../src/method-tree/index.js";
-import { parseGitignore, wildmatch } from "../../../src/method-tree/gitignore.js";
+import { PatternList, wildmatch } from "../../../src/method-tree/gitignore.js";
 
-function gitAvailable(): boolean {
+/** The version of the machine's git, major and minor, or `null` where it is not installed. */
+function gitVersion(): readonly [number, number] | null {
+  let printed: string;
   try {
-    execFileSync("git", ["--version"], { stdio: "ignore" });
-    return true;
+    printed = execFileSync("git", ["--version"], {
+      encoding: "utf-8",
+      stdio: ["ignore", "pipe", "ignore"],
+    });
   } catch {
-    return false;
+    return null;
   }
+  const found = /^git version (\d+)\.(\d+)/.exec(printed);
+  if (found === null) throw new Error(`git printed no version this test reads: ${printed}`);
+  return [Number(found[1]), Number(found[2])];
 }
 
-const HAS_GIT = gitAvailable();
+const GIT_VERSION = gitVersion();
 const scratch = mkdtempSync(join(tmpdir(), "mthds-gitignore-"));
 const isolatedHome = mkdtempSync(join(tmpdir(), "mthds-gitignore-home-"));
 
@@ -66,6 +73,8 @@ const FILES = [
   "logs/2026/jan.log",
   "sub",
   "dir/sub/file.txt",
+  "a/fooz/x",
+  "a/fooz/y/x",
 ];
 
 const CASES: { name: string; patterns: Record<string, string>; exclude?: string[] }[] = [
@@ -114,7 +123,45 @@ const CASES: { name: string; patterns: Record<string, string>; exclude?: string[
     exclude: ["*.log", "doc/", "\\#hash"],
   },
   { name: "the manifest's comments", patterns: {}, exclude: ["#hash", "logs/**/*.log"] },
+  {
+    name: "a double star right after a literal prefix",
+    patterns: { ".gitignore": "a/foo**/x\n" },
+  },
+  {
+    name: "a double star segment repeated",
+    patterns: { ".gitignore": "foo/**/**/q.txt\n**/**/foo\n" },
+  },
+  {
+    name: "an equal line repeated after its negation",
+    patterns: { ".gitignore": "*.txt\n!doc/guide.txt\n*.txt\n" },
+  },
+  {
+    name: "patterns that match nothing",
+    patterns: { ".gitignore": "!\n/\n[ab\n[[:bogus:]].txt\na.txt\\\nb.txt\n" },
+  },
 ];
+
+/**
+ * The case this package answers otherwise than git, with the paths only git keeps and the first git
+ * version that keeps them (docs/method-tree.md, "`.gitignore` files"): git read a `**` right after a
+ * pattern's literal prefix as crossing directories until 2.52.0, and the implementations of the
+ * standard still do. An older git must agree with this package, and a git of that version or later
+ * that agrees fails the case, so the declaration lapses the day the two meet.
+ */
+const GIT_DIVERGENCE = {
+  name: "a double star right after a literal prefix",
+  since: [2, 52],
+  kept: ["a/fooz/y/x"],
+} as const;
+
+/** The paths only the machine's git keeps in a case, by its version. */
+function keptByGitAlone(name: string): readonly string[] {
+  if (name !== GIT_DIVERGENCE.name || GIT_VERSION === null) return [];
+  const [major, minor] = GIT_VERSION;
+  const [sinceMajor, sinceMinor] = GIT_DIVERGENCE.since;
+  const diverges = major > sinceMajor || (major === sinceMajor && minor >= sinceMinor);
+  return diverges ? GIT_DIVERGENCE.kept : [];
+}
 
 function writeCase(
   directory: string,
@@ -173,7 +220,7 @@ function gitListing(directory: string, exclude: string[] | undefined): string[] 
     .sort();
 }
 
-describe.skipIf(!HAS_GIT)("the .gitignore patterns, against git", () => {
+describe.skipIf(GIT_VERSION === null)("the .gitignore patterns, against git", () => {
   for (const [index, testCase] of CASES.entries()) {
     it(testCase.name, async () => {
       const directory = join(scratch, `case-${index}`);
@@ -187,12 +234,15 @@ describe.skipIf(!HAS_GIT)("the .gitignore patterns, against git", () => {
         if (err instanceof MethodTreeError && err.code === "empty_tree") listed = [];
         else throw err;
       }
-      expect(listed).toEqual(expected);
+      expect(listed.filter((path) => !expected.includes(path))).toEqual([]);
+      expect(expected.filter((path) => !listed.includes(path))).toEqual(
+        keptByGitAlone(testCase.name),
+      );
     });
   }
 });
 
-describe("wildmatch, git's glob", () => {
+describe("wildmatch, one glob at a time", () => {
   const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
   const cases: [pattern: string, text: string, pathname: boolean, matches: boolean][] = [
     ["foo", "foo", true, true],
@@ -225,18 +275,37 @@ describe("wildmatch, git's glob", () => {
   }
 });
 
-describe("parseGitignore", () => {
+describe("PatternList", () => {
   it("normalizes a pattern to NFC", () => {
-    const [pattern] = parseGitignore("cafe\u0301.txt\n", "", "gitignore").patterns;
-    expect(new TextDecoder().decode(pattern!.pattern)).toBe("caf\u00e9.txt");
+    const list = PatternList.fromEntries(["cafe\u0301.txt"], "");
+    expect(list.lastMatch("caf\u00e9.txt", false)?.line).toBe(1);
   });
 
   it("reads a last line with no line feed, and skips empty lines and comments", () => {
-    const patterns = parseGitignore("\n# comment\n\na.txt\n!b", "", "gitignore").patterns;
-    expect(patterns.map((pattern) => new TextDecoder().decode(pattern.pattern))).toEqual([
-      "a.txt",
-      "b",
-    ]);
-    expect(patterns[1]!.negative).toBe(true);
+    const text = "\n# comment\n\na.txt\n!b";
+    const list = PatternList.fromBytes(new TextEncoder().encode(text), "")!;
+    expect(list.lastMatch("a.txt", false)).toEqual({ negative: false, line: 4 });
+    expect(list.lastMatch("b", false)).toEqual({ negative: true, line: 5 });
+    expect(list.lastMatch("# comment", false)).toBeUndefined();
+  });
+
+  it("skips one leading byte order mark, and refuses bytes that are not UTF-8", () => {
+    const list = PatternList.fromBytes(Uint8Array.of(0xef, 0xbb, 0xbf, 0x61, 0x0a), "");
+    expect(list?.lastMatch("a", false)).toBeDefined();
+    expect(PatternList.fromBytes(Uint8Array.of(0x61, 0xff, 0x0a), "")).toBeUndefined();
+  });
+
+  it("judges a path from its own directory, and none outside it", () => {
+    const list = PatternList.fromEntries(["/build", "*.py"], "src");
+    expect(list.lastMatch("src/build", true)).toBeDefined();
+    expect(list.lastMatch("src/sub/build", true)).toBeUndefined();
+    expect(list.lastMatch("src/sub/x.py", false)).toBeDefined();
+    expect(list.lastMatch("srcx/x.py", false)).toBeUndefined();
+    expect(list.lastMatch("x.py", false)).toBeUndefined();
+  });
+
+  it("lets the later of two equal lines decide", () => {
+    const list = PatternList.fromEntries(["a", "!a", "a"], "");
+    expect(list.lastMatch("a", false)).toEqual({ negative: false, line: 3 });
   });
 });

@@ -1,5 +1,15 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **The `.gitignore` matcher is an independent implementation**: the code that matches `.gitignore` files and `[package] exclude` patterns is now written from git's documentation and measured answers, in place of a translation of git's own source. It gives the same answers, except for a file or directory whose name is not UTF-8, which a pattern counting that name's bytes, such as `caf?.md`, may no longer exclude, so the tree is refused with `invalid_tree_path`.
+
+### Fixed
+
+- **Time to match a pattern repeating `**/`**: listing a method tree no longer takes a time that multiplies with each `**/` of a `.gitignore` line or an `exclude` pattern. It now grows at most with the pattern's length times the path's.
+
 ## [v0.50.0] - 2026-12-27
 
 ### Changed

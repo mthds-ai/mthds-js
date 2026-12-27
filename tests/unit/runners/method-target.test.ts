@@ -13,6 +13,9 @@ import {
   resolveMethodTarget,
 } from "../../../src/runners/method-target.js";
 import { TreeLimitExceededError } from "../../../src/method-tree/exceptions.js";
+import { listMethodTree } from "../../../src/method-tree/lister.js";
+import { ProblemError } from "../../../src/problems/errors.js";
+import { fake } from "../../support/fake-secrets.js";
 
 let scratch: string;
 
@@ -185,5 +188,89 @@ describe("resolveMethodTarget", () => {
       join(scratch, "lib"),
     ]);
     expect(withLibrary.method).toEqual({ files: { [INLINE_CONTENT_TREE_PATH]: "domain = 'x'" } });
+  });
+});
+
+describe("resolveMethodTarget screens the method for secret files", () => {
+  /** A method of a manifest, a bundle and a helper, with nothing in it that looks like a secret. */
+  function writeMethod(): string {
+    write("m/METHODS.toml", "[package]\nname = 'm'\n");
+    write("m/funcs/f.py", "def f(): ...\n");
+    return write("m/steps/step.mthds", "domain = 'm'\nmain_pipe = 'step'\n");
+  }
+
+  it("leaves them out, the tree reading as one that never held them, its entry kept", async () => {
+    const file = writeMethod();
+    const clean = await listMethodTree(join(scratch, "m"));
+    write("m/credentials.json", "{}\n");
+    write("m/funcs/client.py", `KEY = "${fake.aws}"\n`);
+
+    const resolved = await resolveMethodTarget({ path: file }, []);
+
+    if (!("tree" in resolved.method)) throw new Error("expected a tree");
+    const { tree } = resolved.method;
+    expect(tree.files).toEqual(clean.files);
+    expect(tree.digest).toBe(clean.digest);
+    expect(resolved.withheld).toEqual([
+      { path: "credentials.json", reason: "it is named like a credentials file" },
+      { path: "funcs/client.py", reason: "it holds an AWS access key id" },
+    ]);
+    expect(resolved.entry).toBe("steps/step.mthds");
+    expect(resolved.entryPipeRef).toBe("m.step");
+    expect(Buffer.from(await tree.readFile("funcs/f.py")).toString()).toBe("def f(): ...\n");
+    await expect(tree.readFile("credentials.json")).rejects.toThrow(/left out/);
+  });
+
+  it("leaves them out of the tree a library directory roots", async () => {
+    const file = write("m/sub/child.mthds", "domain = 'm'\nmain_pipe = 'run'\n");
+    write("m/id_rsa", "x\n");
+    const resolved = await resolveMethodTarget({ path: file }, [join(scratch, "m")]);
+    expect(treePaths(resolved)).toEqual(["sub/child.mthds"]);
+    expect(resolved.withheld.map((finding) => finding.path)).toEqual(["id_rsa"]);
+  });
+
+  it("refuses a file changed after it was screened, rather than send what nobody screened", async () => {
+    writeMethod();
+    write("m/credentials.json", "{}\n");
+    const resolved = await resolveMethodTarget({ path: join(scratch, "m") }, []);
+    write("m/funcs/f.py", `KEY = "${fake.aws}"\n`);
+    if (!("tree" in resolved.method)) throw new Error("expected a tree");
+    await expect(resolved.method.tree.readFile("funcs/f.py")).rejects.toThrow(/changed since/);
+  });
+
+  it.each([
+    ["the root manifest", "METHODS.toml", "[package]\nname = 'm'\n"],
+    ["a bundle the command did not name", "other.mthds", "domain = 'm'\n"],
+  ])("refuses the method when %s holds a key, naming the file alone", async (_w, path, text) => {
+    const file = writeMethod();
+    write("m/credentials.json", "{}\n");
+    write(`m/${path}`, `${text}# ${fake.github}\n`);
+
+    const refusal = await resolveMethodTarget({ path: file }, []).catch((err: unknown) => err);
+
+    expect(refusal).toBeInstanceOf(ProblemError);
+    const { problem } = refusal as ProblemError;
+    expect(problem).toMatchObject({
+      code: "client.argument_invalid",
+      params: { argument: "target", reason: "secret_in_method" },
+    });
+    expect(problem.message).toContain(`'${path}' (it holds a GitHub token)`);
+    expect(JSON.stringify(problem)).not.toContain(fake.github);
+  });
+
+  it("leaves a method that stays on this machine whole, whatever it holds", async () => {
+    writeMethod();
+    write("m/credentials.json", "{}\n");
+    write("m/other.mthds", `domain = 'm'\n# ${fake.github}\n`);
+    const resolved = await resolveMethodTarget(
+      { path: join(scratch, "m") },
+      [],
+      {},
+      {
+        screenSecrets: false,
+      },
+    );
+    expect(treePaths(resolved)).toContain("credentials.json");
+    expect(resolved.withheld).toEqual([]);
   });
 });

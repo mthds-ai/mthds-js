@@ -49,6 +49,8 @@ src/
 │   ├── types.ts                    # Runner interface + request/response types
 │   ├── registry.ts                 # createRunner() factory
 │   ├── method-target.ts            # A command line's target and -L into the one method tree it sends
+│   ├── tree-screening.ts           # Leaving secret files out of a tree before a command sends it — see docs/api-runner.md
+│   ├── secret-files.ts             # The rule for what counts as a secret file
 │   ├── api/                        # MthdsApiClient (IS the api runner) + Dict models + errors; tree-sending.ts: inline or by hash — see docs/api-runner.md
 │   └── pipelex/runner.ts           # Pipelex CLI runner
 ├── config/

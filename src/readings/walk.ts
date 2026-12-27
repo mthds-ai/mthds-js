@@ -533,6 +533,7 @@ class Walker {
     scope: Scope,
     resultName: string | null,
   ): Walked {
+    const linksBefore = this.links.length;
     const conditionScope: Scope = new Map(scope);
     // The alias: a text the condition makes from the values its expression reads, readable at
     // its outcomes and by the steps after it.
@@ -603,22 +604,33 @@ class Walker {
       kind,
     );
     for (const output of outputs)
-      if (output.startsWith(`${site.path}/`)) this.rename(output, shared);
+      if (output.startsWith(`${site.path}/`)) this.rename(output, shared, site, linksBefore);
     site.writes = [shared];
     return { output: shared, eachOutputs };
   }
 
-  private rename(from: string, to: string): void {
+  /**
+   * Put the value `to` in place of `from`, an output made below the condition `site`. Only the
+   * sites from the condition down, and the links added since its walk began at `linksBefore`, can
+   * hold that output, so no others are read: a method of many conditions costs one pass.
+   */
+  private rename(from: string, to: string, site: WalkSite, linksBefore: number): void {
     const makers = this.values.get(from)?.makers ?? [];
     const target = this.values.get(to);
     if (target)
       for (const maker of makers) if (!target.makers.includes(maker)) target.makers.push(maker);
-    for (const site of this.sites.values()) {
-      for (const read of site.reads) if (read.address === from) read.address = to;
-      site.writes = site.writes.map((address) => (address === from ? to : address));
-      if (site.dottedRoot === from) site.dottedRoot = to;
+    const pending = [site];
+    for (let holder = pending.pop(); holder !== undefined; holder = pending.pop()) {
+      for (const read of holder.reads) if (read.address === from) read.address = to;
+      holder.writes = holder.writes.map((address) => (address === from ? to : address));
+      if (holder.dottedRoot === from) holder.dottedRoot = to;
+      for (const path of holder.children) {
+        const child = this.sites.get(path);
+        if (child !== undefined) pending.push(child);
+      }
     }
-    for (const link of this.links) {
+    for (let index = linksBefore; index < this.links.length; index += 1) {
+      const link = this.links[index];
       if (link.from === from) link.from = to;
       if (link.to === from) link.to = to;
     }

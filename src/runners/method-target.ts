@@ -14,15 +14,20 @@
  * the pipelex runner loads the directory beside the file, and every other library directory must
  * lie inside that root, in whatever order they were given. Any other is refused with a message
  * saying how to make one tree of them.
+ *
+ * The method is screened for secret files unless the caller says it stays on this machine
+ * (`tree-screening.ts`): each one is left out of the tree and named in `withheld`, for the command
+ * to tell the user, and one that is a bundle or the manifest refuses the method.
  */
 
 import { realpath, stat } from "node:fs/promises";
 import { dirname, relative, resolve, sep } from "node:path";
-import type { MethodFiles } from "../protocol/file_entries.js";
+import type { MethodFiles, MethodTreeSource } from "../protocol/file_entries.js";
 import { listMethodTree, type MethodTreeLimits } from "../method-tree/lister.js";
-import type { MethodTree } from "../method-tree/tree.js";
 import { defineFileEntry, utf8TextOf } from "../method-tree/file-entry-encoding.js";
 import { readBundleMeta } from "./pipe-ref.js";
+import { secretFindings, type SecretFinding } from "./secret-files.js";
+import { refuseSecretInMethod, screenMethodTree } from "./tree-screening.js";
 import { argumentInvalid, ProblemError } from "../problems/errors.js";
 
 /** The tree path inline `--content` travels under. */
@@ -45,8 +50,13 @@ export type MethodTarget = { path: string } | { content: string };
 
 /** A command line's method, as a request carries it. */
 export interface ResolvedMethodTarget {
-  /** The listed tree, which the client sends inline or by hash, or the inline content's map. */
-  readonly method: { tree: MethodTree } | { files: MethodFiles };
+  /**
+   * The listed tree without its secret files, which the client sends inline or by hash, or the
+   * inline content's map.
+   */
+  readonly method: { tree: MethodTreeSource } | { files: MethodFiles };
+  /** The secret files left out of the tree, which the command names to the user. */
+  readonly withheld: readonly SecretFinding[];
   /** The tree path of the `.mthds` file the command named, or `null` for a directory. */
   readonly entry: string | null;
   /** The `main_pipe` the named bundle declares, when it declares one. */
@@ -59,6 +69,14 @@ export interface ResolvedMethodTarget {
   readonly entryPipeRef: string | undefined;
 }
 
+export interface ResolveMethodTargetOptions {
+  /**
+   * Whether to screen the method for secret files, the default. `false` is for a runner that
+   * reads the method where it is on this machine, to which nothing is sent.
+   */
+  readonly screenSecrets?: boolean;
+}
+
 /**
  * Resolve a command line's target and library directories into the one method tree it sends.
  * `limits` are the runner's announced tree limits, so a folder handed over by mistake is refused
@@ -67,21 +85,32 @@ export interface ResolvedMethodTarget {
  * Library directories do not apply to inline content, which is a one-file tree of its own.
  *
  * Throws `MethodTargetError` for a combination that is not one tree, `MethodTreeError` (and its
- * `TreeLimitExceededError`) for a tree the lister refuses, and lets a missing library directory's
+ * `TreeLimitExceededError`) for a tree the lister refuses, a `client.argument_invalid` for a
+ * bundle or a manifest that looks like a secret, and lets a missing library directory's
  * file-system error propagate.
  */
 export async function resolveMethodTarget(
   target: MethodTarget,
   libraryDirs: readonly string[],
   limits: MethodTreeLimits = {},
+  options: ResolveMethodTargetOptions = {},
 ): Promise<ResolvedMethodTarget> {
+  const screenSecrets = options.screenSecrets ?? true;
   if ("content" in target) {
     // Inline content is a one-file tree of its own: library directories do not apply to it,
     // so a global `-L`, which mthds-agent hands every command, neither joins nor refuses it.
+    if (screenSecrets) {
+      const bytes = new TextEncoder().encode(target.content);
+      refuseSecretInMethod(
+        secretFindings([{ path: INLINE_CONTENT_TREE_PATH, bytes }]),
+        "The bundle given with --content",
+      );
+    }
     const files: MethodFiles = {};
     defineFileEntry(files, INLINE_CONTENT_TREE_PATH, target.content);
     return {
       method: { files },
+      withheld: [],
       entry: INLINE_CONTENT_TREE_PATH,
       ...entryPipeOf(target.content),
     };
@@ -155,7 +184,10 @@ export async function resolveMethodTarget(
   if (entry !== null) {
     entryPipe = entryPipeOf(utf8TextOf(await tree.readFile(entry)));
   }
-  return { method: { tree }, entry, ...entryPipe };
+  const sent = screenSecrets
+    ? await screenMethodTree(tree, `The method at ${tree.root ?? target.path}`)
+    : { tree, withheld: [] };
+  return { method: { tree: sent.tree }, withheld: sent.withheld, entry, ...entryPipe };
 }
 
 /**

@@ -2,6 +2,7 @@ import * as p from "@clack/prompts";
 import { printLogo } from "./index.js";
 import { isApiRunner, isPipelexRunner, extractPassthroughArgs } from "./utils.js";
 import { formatCliError, formatItemLines, verdictSummary } from "./error-output.js";
+import { warnWithheldFiles } from "./withheld-files.js";
 import { createRunner } from "../../runners/registry.js";
 import type { CrateInvalidReport, RunnerType } from "../../runners/types.js";
 import { INPUTS_TEMPLATE_FORMATS, renderInputsTemplate } from "../../protocol/inputs_template.js";
@@ -117,6 +118,7 @@ export async function buildInputsPipe(
   try {
     const limits = await runner.methodTreeLimits();
     resolved = await resolveMethodTarget({ path: target }, options.libraryDir ?? [], limits);
+    warnWithheldFiles(resolved.withheld);
   } catch (err) {
     p.log.error(formatCliError(err));
     p.outro("");

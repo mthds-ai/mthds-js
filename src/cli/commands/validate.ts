@@ -3,6 +3,7 @@ import * as p from "@clack/prompts";
 import { printLogo } from "./index.js";
 import { isPipelexRunner, isApiRunner, extractPassthroughArgs } from "./utils.js";
 import { formatCliError, formatItemLines, verdictSummary } from "./error-output.js";
+import { warnWithheldFiles } from "./withheld-files.js";
 import { createRunner } from "../../runners/registry.js";
 import { resolveMethodTarget } from "../../runners/method-target.js";
 import type { ResolvedMethodTarget } from "../../runners/method-target.js";
@@ -105,6 +106,7 @@ export async function validatePipe(target: string, options: ValidateOptions): Pr
   try {
     const limits = isApiRunner(runner) ? await runner.methodTreeLimits() : {};
     resolved = await resolveMethodTarget({ path: bundlePath }, options.libraryDir ?? [], limits);
+    warnWithheldFiles(resolved.withheld);
   } catch (err) {
     p.log.error(formatCliError(err));
     p.outro("");

@@ -8,6 +8,8 @@ import { ensureRuntime } from "../../installer/runtime/installer.js";
 import { shutdown } from "../../installer/telemetry/posthog.js";
 import { printLogo } from "./index.js";
 import { formatCliError, formatItemLines, verdictSummary } from "./error-output.js";
+import { isApiRunner } from "./utils.js";
+import { warnWithheldFiles } from "./withheld-files.js";
 import { parseAddress } from "../../installer/resolver/address.js";
 import { resolveFromGitHub } from "../../installer/resolver/github.js";
 import { resolveFromLocal } from "../../installer/resolver/local.js";
@@ -17,6 +19,7 @@ import type { InstallFlowResult } from "../../installer/methods/install-flow.js"
 import { InstallLocation } from "../../installer/methods/types.js";
 import { describeTreeFiles, resolvedMethodTree } from "../../installer/methods/method-files.js";
 import { createRunner } from "../../runners/registry.js";
+import { screenMethodTree } from "../../runners/tree-screening.js";
 import type { ParsedAddress, ResolvedRepo } from "../../package/manifest/types.js";
 import type { Runner, RunnerType } from "../../runners/types.js";
 
@@ -175,11 +178,18 @@ export async function installMethod(options: {
         continue; // No bundle to validate
       }
 
-      valSpinner.start(`Validating ${method.name}...`);
       try {
         // The whole tree the install writes, so a pipe's Python or a template's files are
-        // validated with the bundles that name them.
-        const report = await runner.validate({ tree: resolvedMethodTree(method) });
+        // validated with the bundles that name them, but for its secret files, which an API
+        // runner is never sent and the install still writes on this machine.
+        let tree = resolvedMethodTree(method);
+        if (isApiRunner(runner)) {
+          const screened = await screenMethodTree(tree, `The method ${method.name}`);
+          warnWithheldFiles(screened.withheld);
+          tree = screened.tree;
+        }
+        valSpinner.start(`Validating ${method.name}...`);
+        const report = await runner.validate({ tree });
         if (report.is_valid === false) {
           // A produced "invalid" verdict (the 200 InvalidReport arm) — surface the
           // per-error diagnostics, not just the summary, so failures are debuggable.

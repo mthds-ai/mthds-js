@@ -1,5 +1,16 @@
 # Changelog
 
+## [v0.50.0] - 2026-12-27
+
+### Changed
+
+- **Secret files left out of the method sent to the API runner (Breaking)**: `mthds run pipe`, `run bundle`, `validate pipe`, `build inputs pipe` and the validation step of `install`, and `mthds-agent validate bundle`, `validate pipe`, `inputs bundle`, `inputs pipe` and `run start`, no longer send a file that looks like a secret, such as a `.key` file, `credentials.json` or a file holding a well-known key format. Each one is named on stderr with the reason, in a warning or, when an `mthds-agent` command fails, in the problem's new `withheld_files` member, and a step that reads it finds it missing.
+- **A bundle or a manifest holding a key is refused (Breaking)**: on the same commands, a `.mthds` file, inline `--content` or a root `METHODS.toml` holding a well-known key format is a `client.argument_invalid` whose reason is `secret_in_method`, and nothing is sent.
+
+### Fixed
+
+- **Time to read a method holding many conditions**: `defaultReadings` and `mthds readings` no longer take a time that grows with the square of the number of conditions in the method. The readings are the same.
+
 ## [v0.49.0] - 2026-12-25
 
 ### Changed

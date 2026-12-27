@@ -18,6 +18,7 @@
 ### Fixed
 
 - **The default readings read an output declared `??`**: `defaultReadings` and `mthds readings` took `Text??` for a concept they could not read, and gave the value no concept and its pipe another stage, task and focus than the same output without the marker.
+- **A domain whose name only begins like a reserved one**: `mthds install`, `publish` and `share` skipped a package exporting a domain such as `native_ads` or `pipelex_demo`, though `package validate` accepted it. The reserved names are `native`, `mthds` and `pipelex` as the first segment of a domain, and nothing else.
 - **Time to match a pattern repeating `**/`**: listing a method tree no longer takes a time that multiplies with each `**/` of a `.gitignore` line or an `exclude` pattern. It now grows at most with the pattern's length times the path's.
 
 ## [v0.50.0] - 2026-12-27

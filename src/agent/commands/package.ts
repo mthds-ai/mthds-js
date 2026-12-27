@@ -186,6 +186,17 @@ export async function agentPackageInit(options: AgentPackageInitOptions): Promis
     );
   }
 
+  // Under a domain of `[exports]`, `pipes` is the list of its pipes, so no subdomain has that name.
+  if (mainPipeDomain?.split(".").slice(1).includes("pipes")) {
+    agentError(
+      agentProblem(
+        "client.argument_invalid",
+        { argument: "--main-pipe", reason: "inexpressible_domain" },
+        `The domain '${mainPipeDomain}' of --main-pipe cannot be listed under [exports], where 'pipes' under a domain is the list of its pipes. Rename the domain that defines the pipe.`,
+      ),
+    );
+  }
+
   if (mainPipeDomain !== undefined && isReservedDomainPath(mainPipeDomain)) {
     agentError(
       agentProblem(

@@ -176,7 +176,14 @@ describe("validateManifest — invalid", () => {
   it.each(["native", "mthds", "pipelex"])("rejects the reserved export prefix %s", (prefix) => {
     const r = validateManifest(toml(`[exports.${prefix}]\npipes = ["do_thing"]\n`));
     expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining(`reserved prefix "${prefix}"`));
+    expect(r.errors).toEqual([
+      `[exports."${prefix}"] domain cannot start with a reserved segment.`,
+    ]);
+  });
+
+  it("accepts an export domain whose name only begins like a reserved one", () => {
+    const r = validateManifest(toml('[exports.native_ads]\npipes = ["do_thing"]\n'));
+    expect(r.errors).toEqual([]);
   });
 
   it("rejects non-snake_case pipe name in exports", () => {
@@ -274,7 +281,7 @@ pipes = ["NotSnake"]
 `;
     const r = validateManifest(raw);
     expect(r.valid).toBe(false);
-    expect(r.errors).toContainEqual(expect.stringContaining("reserved prefix"));
+    expect(r.errors).toContainEqual(expect.stringContaining("reserved segment"));
     expect(r.errors).toContainEqual(expect.stringContaining("must be snake_case"));
   });
 

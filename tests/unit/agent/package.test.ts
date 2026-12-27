@@ -35,6 +35,7 @@ import {
   agentPackageList,
   agentPackageValidate,
 } from "../../../src/agent/commands/package.js";
+import { parseMethodsToml } from "../../../src/package/manifest/parser.js";
 import { MTHDS_STANDARD_VERSION } from "../../../src/package/manifest/schema.js";
 
 const mockedExistsSync = vi.mocked(existsSync);
@@ -395,15 +396,21 @@ describe("agentPackageInit", () => {
     });
   });
 
-  it("refuses a main pipe under a reserved domain", async () => {
-    await expect(agentPackageInit({ ...baseOpts, mainPipe: "native.extract" })).rejects.toThrow(
-      "agentError called",
-    );
+  it("lists it under a domain named like a member every object has", async () => {
+    await agentPackageInit({ ...baseOpts, mainPipe: "constructor.review_nda" });
 
-    expect(capturedError!.problem.params).toEqual({
-      argument: "--main-pipe",
-      reason: "reserved_domain",
+    expect(parseMethodsToml(String(mockedWriteFileSync.mock.calls[0]![1])).exports).toEqual({
+      constructor: { pipes: ["review_nda"] },
     });
+  });
+
+  it.each([
+    ["a reserved domain", "native.extract", "reserved_domain"],
+    ["a domain [exports] cannot spell", "legal.pipes.review_nda", "inexpressible_domain"],
+  ])("refuses a main pipe under %s", async (_topic, mainPipe, reason) => {
+    await expect(agentPackageInit({ ...baseOpts, mainPipe })).rejects.toThrow("agentError called");
+
+    expect(capturedError!.problem.params).toEqual({ argument: "--main-pipe", reason });
   });
 
   it.each([

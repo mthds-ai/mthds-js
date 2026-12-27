@@ -2,6 +2,7 @@ import { parse } from "smol-toml";
 import type { MethodsManifest, Exports } from "./types.js";
 import {
   CATEGORY_SLUG_RE,
+  isReservedDomainPath,
   isValidCategory,
   isValidExcludePattern,
   isValidVersionConstraint,
@@ -23,8 +24,6 @@ const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
 
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-
-const RESERVED_PREFIXES = ["native", "mthds", "pipelex"];
 
 function validateExportNode(node: unknown, path: string, errors: string[]): void {
   if (!node || typeof node !== "object" || Array.isArray(node)) {
@@ -269,12 +268,8 @@ export function validateManifest(raw: string): ValidationResult {
       errors.push("[exports] must be a table of export domains.");
     } else {
       for (const [domain, node] of Object.entries(exports as Record<string, unknown>)) {
-        const domainLower = domain.toLowerCase();
-        const matchedPrefix = RESERVED_PREFIXES.find((prefix) => domainLower.startsWith(prefix));
-        if (matchedPrefix) {
-          errors.push(
-            `[exports."${domain}"] domain cannot start with reserved prefix "${matchedPrefix}".`,
-          );
+        if (isReservedDomainPath(domain.toLowerCase())) {
+          errors.push(`[exports."${domain}"] domain cannot start with a reserved segment.`);
         }
         validateExportNode(node, domain, errors);
       }

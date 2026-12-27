@@ -5,8 +5,9 @@
  *
  * The rule is a copy of `js/src/hooks/secret-guard.ts` in the `pipelex-sdk` repository, which
  * screens what its editor hook sends: that package depends on this one, never the reverse, so the
- * two copies are kept level by hand, and a change to one is made to the other. Only the wording of
- * one reason differs, the one naming a method runner's API key.
+ * two copies are kept level by hand, and a change to one is made to the other. This copy finds what
+ * that one finds; it differs in the wording of one reason, the one naming a method runner's API
+ * key, and in searching a file window by window, so that a tree may hold a file of any size.
  *
  * The membership rule already keeps the commonest secret files out of a tree by construction,
  * since `.env`, `.ssh/`, `.aws/` and every other dotfile start with a dot. What it cannot keep
@@ -116,15 +117,45 @@ const KEY_FORMATS: readonly { pattern: RegExp; reason: string }[] = [
 const ONE_CHARACTER_PER_BYTE = new TextDecoder("latin1");
 
 /**
- * The texts a file's bytes are searched in. Every key format is ASCII, so the bytes are read one
- * character per byte, which keeps every ASCII run of them whatever the file's encoding: UTF-8,
- * Latin-1, cp1252, or a binary file with a key inside it. A file holding NUL bytes is searched
- * once more with them removed, which is how an ASCII key reads in UTF-16, with or without its
- * byte order mark, and in UTF-32.
+ * How much of a file is searched at a time, so that a file of any size is searched: a file past
+ * the longest string JavaScript holds, about 512 MiB, cannot be read as one.
  */
-function searchableTexts(bytes: Uint8Array): string[] {
-  const text = ONE_CHARACTER_PER_BYTE.decode(bytes);
-  return text.includes("\0") ? [text, text.replaceAll("\0", "")] : [text];
+export const SEARCH_WINDOW_BYTES = 8 * 1024 * 1024;
+
+/**
+ * How much of a window the next one repeats, so that a key lying across the edge between two is
+ * whole in one of them: well past the longest text a key format needs, in any encoding.
+ */
+const SEARCH_OVERLAP_BYTES = 4096;
+
+/**
+ * The texts a file's bytes are searched in, window by window. Every key format is ASCII, so the
+ * bytes are read one character per byte, which keeps every ASCII run of them whatever the file's
+ * encoding: UTF-8, Latin-1, cp1252, or a binary file with a key inside it. A window holding NUL
+ * bytes is searched once more with them removed, which is how an ASCII key reads in UTF-16, with
+ * or without its byte order mark, and in UTF-32.
+ */
+function* searchableTexts(bytes: Uint8Array): Generator<string> {
+  let start = 0;
+  for (;;) {
+    const end = start + SEARCH_WINDOW_BYTES;
+    const text = ONE_CHARACTER_PER_BYTE.decode(bytes.subarray(start, end));
+    yield text;
+    if (text.includes("\0")) yield text.replaceAll("\0", "");
+    if (end >= bytes.length) return;
+    start = end - SEARCH_OVERLAP_BYTES;
+  }
+}
+
+/** What each key format found in a file's bytes is, once each, in the order of the formats. */
+function keysHeld(bytes: Uint8Array): string[] {
+  const held = new Set<string>();
+  for (const text of searchableTexts(bytes)) {
+    for (const format of KEY_FORMATS) {
+      if (!held.has(format.reason) && format.pattern.test(text)) held.add(format.reason);
+    }
+  }
+  return KEY_FORMATS.map((format) => format.reason).filter((reason) => held.has(reason));
 }
 
 /**
@@ -146,12 +177,9 @@ export function secretFindings(
       findings.push({ path: file.path, reason: `it is named like ${byName.reason}` });
       continue;
     }
-    const texts = searchableTexts(file.bytes);
-    const held = KEY_FORMATS.filter((format) =>
-      texts.some((text) => format.pattern.test(text)),
-    ).map((format) => format.reason);
+    const held = keysHeld(file.bytes);
     if (held.length > 0) {
-      findings.push({ path: file.path, reason: `it holds ${[...new Set(held)].join(" and ")}` });
+      findings.push({ path: file.path, reason: `it holds ${held.join(" and ")}` });
     }
   }
   return findings;

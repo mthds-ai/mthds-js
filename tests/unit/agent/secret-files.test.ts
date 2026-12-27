@@ -179,19 +179,20 @@ describe("mthds-agent keeps a method's secret files on the machine", () => {
     expect(stderrText()).not.toContain(fake.github);
   });
 
-  it("names them beside an invalid verdict's items", async () => {
-    answer = () => json(INVALID);
+  it.each([COMMANDS[0]!, COMMANDS[2]!])(
+    "%s names them beside an invalid verdict's items",
+    async (_name, args) => {
+      answer = () => json(INVALID);
 
-    await expect(agent("validate", "bundle", method, "--format", "json")).rejects.toThrow(
-      "__exit__",
-    );
+      await expect(agent(...args())).rejects.toThrow("__exit__");
 
-    expect(firstStderrJson()).toMatchObject({
-      code: "method.invalid",
-      is_valid: false,
-      withheld_files: WITHHELD,
-    });
-  });
+      expect(firstStderrJson()).toMatchObject({
+        code: "method.invalid",
+        is_valid: false,
+        withheld_files: WITHHELD,
+      });
+    },
+  );
 
   it.each([
     ["the runner rendered", { ...INVALID, rendered_markdown: "# Validation failed\n" }],

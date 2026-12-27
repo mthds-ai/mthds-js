@@ -7,7 +7,7 @@
 
 import { describe, expect, it } from "vitest";
 
-import { secretFindings } from "../../../src/runners/secret-files.js";
+import { SEARCH_WINDOW_BYTES, secretFindings } from "../../../src/runners/secret-files.js";
 import { fake, pemBlock, serviceAccountJson } from "../../support/fake-secrets.js";
 
 const text = (value: string) => new TextEncoder().encode(value);
@@ -215,6 +215,21 @@ describe("secretFindings", () => {
     for (const bytes of [littleEndian, withBom, bigEndian]) {
       expect(secretFindings([{ path: "notes.txt", bytes }])).toEqual([
         { path: "notes.txt", reason: "it holds a GitHub token" },
+      ]);
+    }
+  });
+
+  it("finds a key past the first window of a large file, and one lying across a window's edge", () => {
+    const key = text(fake.github);
+    const holdingAt = (offset: number): Uint8Array => {
+      const bytes = new Uint8Array(SEARCH_WINDOW_BYTES + 100_000).fill(0x20);
+      bytes.set(key, offset);
+      return bytes;
+    };
+
+    for (const offset of [SEARCH_WINDOW_BYTES - 10, SEARCH_WINDOW_BYTES + 50_000]) {
+      expect(secretFindings([{ path: "data/table.csv", bytes: holdingAt(offset) }])).toEqual([
+        { path: "data/table.csv", reason: "it holds a GitHub token" },
       ]);
     }
   });

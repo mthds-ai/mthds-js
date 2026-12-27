@@ -255,6 +255,7 @@ describe("resolveMethodTarget screens the method for secret files", () => {
       params: { argument: "target", reason: "secret_in_method" },
     });
     expect(problem.message).toContain(`'${path}' (it holds a GitHub token)`);
+    expect(problem.message).not.toContain("credentials.json");
     expect(JSON.stringify(problem)).not.toContain(fake.github);
   });
 

@@ -324,7 +324,7 @@ describe("mthds-agent package (e2e)", () => {
         "--display-name",
         "Round Trip Test",
         "--main-pipe",
-        "run_it",
+        "trips.run_it",
         "--authors",
         "Alice,Bob",
         "--license",

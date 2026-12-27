@@ -2,11 +2,13 @@ import { parse } from "smol-toml";
 import type { MethodsManifest, Exports } from "./types.js";
 import {
   CATEGORY_SLUG_RE,
+  isReservedDomainPath,
   isValidCategory,
   isValidExcludePattern,
   isValidVersionConstraint,
   METHOD_NAME_RE,
   presentationKeyFaults,
+  unlistedMainPipeFault,
   MTHDS_STANDARD_VERSION,
   satisfiesMthdsStandardVersion,
 } from "./schema.js";
@@ -22,8 +24,6 @@ const SEMVER_RE =
   /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-((?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\.(?:0|[1-9]\d*|\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?(?:\+([0-9a-zA-Z-]+(?:\.[0-9a-zA-Z-]+)*))?$/;
 
 const SNAKE_CASE_RE = /^[a-z][a-z0-9]*(?:_[a-z0-9]+)*$/;
-
-const RESERVED_PREFIXES = ["native", "mthds", "pipelex"];
 
 function validateExportNode(node: unknown, path: string, errors: string[]): void {
   if (!node || typeof node !== "object" || Array.isArray(node)) {
@@ -51,6 +51,17 @@ function validateExportNode(node: unknown, path: string, errors: string[]): void
     } else {
       // Nested sub-domain
       validateExportNode(value, `${path}.${key}`, errors);
+    }
+  }
+}
+
+/** Add every pipe an `[exports]` node lists, its nested domains included, to `listed`. */
+function collectListedPipes(node: unknown, listed: Set<string>): void {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key !== "pipes") collectListedPipes(value, listed);
+    else if (Array.isArray(value)) {
+      for (const pipe of value) if (typeof pipe === "string") listed.add(pipe);
     }
   }
 }
@@ -249,26 +260,28 @@ export function validateManifest(raw: string): ValidationResult {
   }
 
   // --- [exports] section (optional, hierarchical) ---
-  // The manifest format makes [exports] optional, and the main pipe is exported by virtue of being
-  // main_pipe, whether or not [exports] lists it (mthds/docs/spec/manifest-format.md, "Main
-  // Pipe"), so neither an absent section nor an unlisted main pipe is a fault. A section that is
-  // present is still checked.
+  // The manifest format makes [exports] optional, so an absent section is no fault of its own, but
+  // a main_pipe must be listed in it (mthds/docs/spec/manifest-format.md, "Main Pipe").
   const exports = parsed["exports"];
   if (exports !== undefined) {
     if (exports === null || typeof exports !== "object" || Array.isArray(exports)) {
       errors.push("[exports] must be a table of export domains.");
     } else {
       for (const [domain, node] of Object.entries(exports as Record<string, unknown>)) {
-        const domainLower = domain.toLowerCase();
-        const matchedPrefix = RESERVED_PREFIXES.find((prefix) => domainLower.startsWith(prefix));
-        if (matchedPrefix) {
-          errors.push(
-            `[exports."${domain}"] domain cannot start with reserved prefix "${matchedPrefix}".`,
-          );
+        if (isReservedDomainPath(domain.toLowerCase())) {
+          errors.push(`[exports."${domain}"] domain cannot start with a reserved segment.`);
         }
         validateExportNode(node, domain, errors);
       }
     }
+  }
+
+  // A main_pipe that is no pipe code is already refused above, for that alone.
+  if (typeof mainPipe === "string" && isPipeCodeValid(mainPipe)) {
+    const listed = new Set<string>();
+    for (const node of Object.values((exports ?? {}) as object)) collectListedPipes(node, listed);
+    const fault = unlistedMainPipeFault(mainPipe, listed);
+    if (fault !== undefined) errors.push(fault);
   }
 
   // --- [dependencies] section — not allowed ---

@@ -2,12 +2,23 @@
 
 ## [Unreleased]
 
+### Added
+
+- **The absence document**: `mthds/protocol`, and `mthds` with it, types what the standard writes where an absent value's content would stand, such as the result of a run whose output is absent. `isAbsenceDocument(value)` says whether a decoded JSON value is one, which its `_absent: true` alone decides, and `isKnownAbsence(absence)` narrows it to one of the kinds of `ABSENCE_KINDS`: `declared_absent`, `skipped`, which carries the `upstream` absence, `not_provided`, and `failed`, which carries the `problem` that was tolerated. A document of a kind this version does not know still reads as an absence, with its `reason`.
+- **Which error codes `??` tolerates**: `isTolerableCode(code, extensionEntries?)`, exported by `mthds/errors`, `mthds/protocol` and `mthds`, says whether a pipe whose output is declared `??` turns a failure with that code into an absence. It answers for core codes, and for an extension registry's when given that registry's entries. A code that no registry declares, or whose entry does not say, is not tolerable.
+
 ### Changed
 
+- **An output contract states its presence marker (Breaking)**: `PipeOutputContract` gains the required member `presence`, an `OutputPresenceMarker`: `plain`, `optional` or `tolerant`, the word for `??`. `optional` stays, and is `true` exactly when `presence` is not `plain`, which the type enforces. `PresenceMarker` remains the marker of an input, which is never `tolerant`, as an output is never `force`. Code that builds an output contract has to state the member.
+- **A manifest's `main_pipe` must be listed under `[exports]` (Breaking)**: `mthds install`, `publish` and `share`, `mthds package list` and `validate`, and their `mthds-agent` twins refuse a manifest whose `main_pipe` no domain under `[exports]` lists, as the standard now requires and as a run already did. To repair a manifest, add the pipe to the `pipes` of the domain that defines it. `mthds-agent package init --main-pipe` takes the pipe with its domain, as in `legal.review_nda`, and then lists it; given a bare code it still writes the code alone, which is refused until you list the pipe.
+- **MTHDS standard `13.0.0` (Breaking)**: the package implements it, so a manifest requiring `>=13.0.0` is accepted, and `package init` writes that floor. A manifest whose `mthds_version` is capped below it, such as `^12.0.0`, `12.*` or `>=12.0.0, <13.0.0`, is no longer satisfied, so its method is skipped by `install`, `publish` and `share`. Open it to a floor such as `>=12.0.0`.
+- **The core error registry follows the standard `13.0.0`**: every `RegistryEntry` states the boolean `tolerable` (Breaking for code that builds one), the `site` of `method.optional_unhandled` gains `batch_result`, and several titles, steps and descriptions are reworded.
 - **The `.gitignore` matcher is an independent implementation**: the code that matches `.gitignore` files and `[package] exclude` patterns is now written from git's documentation and measured answers, in place of a translation of git's own source. It gives the same answers, except for a file or directory whose name is not UTF-8: such a name is now matched as its decoded text, so a pattern counting its bytes, such as `caf?.md`, may no longer exclude it, which refuses the tree with `invalid_tree_path`, or may exclude it where it did not.
 
 ### Fixed
 
+- **The default readings read an output declared `??`**: `defaultReadings` and `mthds readings` took `Text??` for a concept they could not read, and gave the value no concept and its pipe another stage, task and focus than the same output without the marker.
+- **A domain whose name only begins like a reserved one**: `mthds install`, `publish` and `share` skipped a package exporting a domain such as `native_ads` or `pipelex_demo`, though `package validate` accepted it. The reserved names are `native`, `mthds` and `pipelex` as the first segment of a domain, and nothing else.
 - **Time to match a pattern repeating `**/`**: listing a method tree no longer takes a time that multiplies with each `**/` of a `.gitignore` line or an `exclude` pattern. It now grows at most with the pattern's length times the path's.
 
 ## [v0.50.0] - 2026-12-27

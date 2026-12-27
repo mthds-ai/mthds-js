@@ -77,6 +77,23 @@ export type {
 export type { VariableMultiplicity, PipeOutputAbstract } from "./pipe_output.js";
 export type { StuffContentOrData, PipelineInputs } from "./pipeline_inputs.js";
 
+// ── The absence document ─────────────────────────────────────────────
+// What stands where the content of an absent value would (the standard's CLI I/O contract), in a
+// run's result included, and how a reader tells it from a value.
+export { ABSENCE_KINDS, isAbsenceDocument, isKnownAbsence } from "./absence.js";
+export type {
+  Absence,
+  AbsenceDocument,
+  AbsenceKind,
+  AbsenceProblem,
+  DeclaredAbsence,
+  FailedAbsence,
+  KnownAbsence,
+  NotProvidedAbsence,
+  SkippedAbsence,
+  UnknownAbsence,
+} from "./absence.js";
+
 // ── Validate extensions the standard recommends ──────────────────────
 // The artifacts MTHDS defines as pages of their own and names as recommended
 // extension fields of the validate response — `pipe_io_contracts` (mirror of
@@ -92,6 +109,7 @@ export type { StuffContentOrData, PipelineInputs } from "./pipeline_inputs.js";
 export type {
   IOMultiplicity,
   PresenceMarker,
+  OutputPresenceMarker,
   PipeInputContract,
   PipeOutputContract,
   PipeIOContract,

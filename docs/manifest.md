@@ -11,7 +11,7 @@
 
 The parser stops at the first fault and returns the flat `ParsedManifest`. The validator collects every fault and returns the nested `MethodsManifest` the installer uses. `convert.ts` bridges the two shapes. A rule both readers apply is written once, in `schema.ts`, and each imports it. How `mthds_version` is split between them is in [versioning.md](./versioning.md#mthds_version-is-a-constraint-not-a-stamp).
 
-Neither reader requires `[exports]`, which the manifest format makes optional, nor a `main_pipe` listed in it, since the format exports the main pipe by virtue of being `main_pipe`; a section that is present is checked by both.
+Neither reader requires `[exports]`, which the manifest format makes optional, and both check a section that is present. A manifest that declares a `main_pipe` needs one all the same: both readers refuse a `main_pipe` that no domain under `[exports]` lists, by the rule `unlistedMainPipeFault` in `schema.ts` states once, since the manifest gives a bare pipe code and the listing says which domain's pipe it names (MTHDS standard `13.0.0`). `mthds-agent package validate` answers it as `method.package_invalid` with the reason `manifest_invalid`. `mthds-agent package init --main-pipe legal.review_nda` writes the code as `main_pipe` and lists it under `[exports.legal]`. Given the bare code, it writes the code alone, since it does not know the domain, and the author lists the pipe before the manifest is read again.
 
 A new key of `[package]` therefore touches both readers, their two types, `serializeManifestToToml` and the bridge. Forgetting the schema refuses every manifest declaring the key, and forgetting the serializer or the bridge drops it silently.
 
@@ -43,6 +43,9 @@ description = "Review an NDA clause by clause against the company playbook"
 main_pipe   = "review_nda"
 result_line = "{{ output.clauses | length }} clauses reviewed"
 examples    = ["examples/mutual-nda.json"]
+
+[exports.legal]
+pipes = ["review_nda"]
 ```
 
 `[package] result_line` is a Jinja2 template wording a finished run of the main pipe in one line, reading the main pipe's output as `output`, and `examples` lists files of the method's tree, each holding a complete set of example inputs for the main pipe, in the order a consumer offers them. Both readers carry them as written: `ParsedManifest.resultLine` and `examples`, `PackageSection.result_line` and `examples`, an empty `examples` array included, and `serializeManifestToToml` and the bridge write back each one the manifest declares.

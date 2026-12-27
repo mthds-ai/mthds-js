@@ -13,6 +13,7 @@ import {
   MethodsTomlSchema,
   DomainExportsSchema,
   presentationKeyFaults,
+  unlistedMainPipeFault,
   type ParsedManifest,
   type DomainExports,
 } from "./schema.js";
@@ -311,6 +312,12 @@ export function parseMethodsToml(content: string): ParsedManifest {
         }
       }
     }
+  }
+
+  if (mainPipe !== undefined) {
+    const exportedPipes = new Set(Object.values(exports).flatMap((domain) => domain.pipes));
+    const fault = unlistedMainPipeFault(mainPipe, exportedPipes);
+    if (fault !== undefined) throw new ManifestValidationError(fault);
   }
 
   return {

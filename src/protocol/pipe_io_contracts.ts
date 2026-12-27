@@ -5,10 +5,10 @@
  * published on mthds.ai with MTHDS v0.9.0). The artifact is the per-pipe map of
  * declared input and output slots: for each input, the concept it expects, its
  * authored presence marker, how many items it takes and the JSON Schema its
- * content must satisfy; for the output, the concept it produces and how many
- * items that is. It is a projection of the resolved library — everything it
- * states is already in the `.mthds` source — keyed by the fully-qualified
- * `pipe_ref` (`domain_path.pipe_code`), and it rides the validate response as
+ * content must satisfy; for the output, the concept it produces, its authored
+ * presence marker and how many items that is. It is a projection of the resolved
+ * library — everything it states is already in the `.mthds` source — keyed by
+ * the fully-qualified `pipe_ref` (`domain_path.pipe_code`), and it rides the validate response as
  * the standard's **recommended extension field** `pipe_io_contracts` (see
  * `ValidationReport` in `./models.ts`).
  *
@@ -46,6 +46,17 @@ export type IOMultiplicity = "single" | "variable" | "fixed";
  * one place. Closed vocabulary.
  */
 export type PresenceMarker = "plain" | "optional" | "force";
+
+/**
+ * The authored presence marker of an output, verbatim: `"plain"` (no marker, a
+ * successful run gives a value), `"optional"` (`?`, a successful run may leave
+ * the output absent), `"tolerant"` (`??`, the same, and it does so when the pipe
+ * fails with a failure `??` tolerates, `isTolerableCode`). The two sides share
+ * the word `presence` and not its values: `!` is an assertion about an input and
+ * `??` tolerates the failure of the pipe giving the value, so an output is never
+ * `"force"` and an input never `"tolerant"`. Closed vocabulary.
+ */
+export type OutputPresenceMarker = "plain" | "optional" | "tolerant";
 
 /**
  * The members every input slot carries whatever its multiplicity. Not exported:
@@ -137,13 +148,12 @@ interface PipeOutputContractCommon {
 }
 
 /**
- * What one pipe resolves to. Deliberately asymmetric with the input side: an
- * output carries a two-valued `optional` where an input carries a three-valued
- * `presence`, because `!` MUST NOT appear on `output` — a force marker is a
- * use-site assertion about an input, so a three-valued output slot would have
- * an arm nothing can ever produce. `optional` is `true` when the output is
- * declared optional (`?`): a *successful* run may resolve it as a recorded
- * absence instead of a value — not that the run may fail. Closed shape.
+ * What one pipe resolves to. `presence` is the authored marker, in the output's
+ * own words (`OutputPresenceMarker`), and `optional` answers the question most
+ * consumers have, whether they must expect an absence: it is `true` exactly when
+ * `presence` is not `"plain"`. It means that a *successful* run may leave the
+ * output absent, its result then being an absence document (`AbsenceDocument` in
+ * `./absence.ts`), not that the run may fail. Closed shape.
  *
  * The schema asymmetry is gone, and deliberately: an output used to carry none,
  * on the reasoning that the payload a run produces is the run's own result —
@@ -155,21 +165,30 @@ interface PipeOutputContractCommon {
  * input: `item_count` is non-`null` exactly on the fixed arm (and then always
  * greater than one — the half a type cannot state, left as a producer
  * obligation), and because a marker may not be combined with multiplicity, a
- * plural output is never optional — `optional: true` only lives on the single
- * arm.
+ * plural output always reports `presence: "plain"`. `presence` and `optional`
+ * are paired the same way, so neither can contradict the other.
  */
 export type PipeOutputContract =
   | (PipeOutputContractCommon & {
+      presence: "plain";
       multiplicity: "single";
       item_count: null;
-      optional: boolean;
+      optional: false;
     })
   | (PipeOutputContractCommon & {
+      presence: Exclude<OutputPresenceMarker, "plain">;
+      multiplicity: "single";
+      item_count: null;
+      optional: true;
+    })
+  | (PipeOutputContractCommon & {
+      presence: "plain";
       multiplicity: "variable";
       item_count: null;
       optional: false;
     })
   | (PipeOutputContractCommon & {
+      presence: "plain";
       multiplicity: "fixed";
       item_count: number;
       optional: false;

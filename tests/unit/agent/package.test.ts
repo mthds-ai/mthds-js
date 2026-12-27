@@ -59,7 +59,7 @@ description = "Useful tools."
 authors = ["Alice", "Bob"]
 license = "MIT"
 mthds_version = ">=1.0.0"
-main_pipe = "extract"
+main_pipe = "extract_clause"
 
 [exports.legal]
 pipes = ["extract_clause"]
@@ -183,7 +183,7 @@ describe("agentPackageInit", () => {
       displayName: "Acme Tools",
       authors: "Alice, Bob",
       license: "MIT",
-      mainPipe: "extract",
+      mainPipe: "extract_clause",
     });
 
     const manifest = capturedResult!.manifest as Record<string, unknown>;
@@ -191,7 +191,7 @@ describe("agentPackageInit", () => {
     expect(manifest.display_name).toBe("Acme Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.mthds_version).toBeDefined();
   });
 
@@ -497,7 +497,7 @@ describe("agentPackageList", () => {
     expect(manifest.display_name).toBe("My Awesome Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.mthds_version).toBe(">=1.0.0");
     expect(manifest.exports).toEqual({ legal: { pipes: ["extract_clause"] } });
   });
@@ -621,7 +621,7 @@ describe("agentPackageValidate", () => {
     expect(manifest.display_name).toBe("My Awesome Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.exports).toEqual({ legal: { pipes: ["extract_clause"] } });
   });
 
@@ -805,6 +805,18 @@ pipes = ["review_nda"]
 
     expect(capturedError!.problem.code).toBe("method.package_invalid");
     expect(capturedError!.problem.params).toEqual({ reason: "result_line_without_main_pipe" });
+  });
+
+  it("validate refuses a main_pipe that no domain lists as an invalid manifest", async () => {
+    mockedReadFileSync.mockReturnValue(
+      MANIFEST_TOML.replace('pipes = ["review_nda"]', 'pipes = ["compare_nda"]'),
+    );
+
+    await expect(agentPackageValidate({})).rejects.toThrow("agentError called");
+
+    expect(capturedError!.problem.code).toBe("method.package_invalid");
+    expect(capturedError!.problem.params).toEqual({ reason: "manifest_invalid" });
+    expect(capturedError!.problem.message).toContain('"review_nda" is not listed');
   });
 
   it("validate refuses an example without main_pipe under the format's own reason", async () => {

@@ -84,7 +84,7 @@ pipes = ["extract_clause", "analyze_nda"]
     expect(contracts.pipes).toEqual(["extract_clause", "analyze_nda"]);
   });
 
-  // The complete example of the standard's manifest format, as `v12.0.0` publishes it
+  // The complete example of the standard's manifest format, as `v13.0.0` publishes it
   // (mthds/docs/spec/manifest-format.md, "Complete Manifest Example"), copied verbatim:
   // its `mthds_version` floor is the standard's own version, so it passes only once
   // MTHDS_STANDARD_VERSION has followed the cut.
@@ -98,7 +98,7 @@ version       = "0.3.0"
 description   = "Legal document analysis and contract review methods."
 authors       = ["ACME Legal Tech <legal@acme.com>"]
 license       = "MIT"
-mthds_version = ">=12.0.0"
+mthds_version = ">=13.0.0"
 main_pipe     = "analyze_nda"
 exclude       = ["drafts/"]
 categories    = ["legal", "compliance"]
@@ -117,7 +117,7 @@ pipes = ["compute_weighted_score"]
     const r = validateManifest(raw);
     expect(r.errors).toEqual([]);
     expect(r.valid).toBe(true);
-    expect(r.manifest!.package.mthds_version).toBe(">=12.0.0");
+    expect(r.manifest!.package.mthds_version).toBe(">=13.0.0");
     expect(r.manifest!.package.categories).toEqual(["legal", "compliance"]);
     expect(r.manifest!.package.result_line).toBe("{{ output.clauses | length }} clauses reviewed");
     expect(r.manifest!.package.examples).toEqual(["examples/mutual-nda.json"]);
@@ -235,33 +235,30 @@ description = "Test."
     expect(r.manifest!.exports).toBeUndefined();
   });
 
-  it("accepts a main_pipe that no export domain lists, since it is auto-exported", () => {
-    const raw = `
+  const withMainPipe = (exports: string) => `
 [package]
 name = "tools"
 address = "github.com/a/b"
 version = "1.0.0"
 description = "Test."
 main_pipe = "review_nda"
+${exports}`;
 
-[exports.legal]
-pipes = ["classify_document"]
-`;
-    const r = validateManifest(raw);
-    expect(r.errors).toEqual([]);
-    expect(r.manifest!.package.main_pipe).toBe("review_nda");
+  it.each([
+    ["with no exports", ""],
+    ["that no export domain lists", '[exports.legal]\npipes = ["classify_document"]\n'],
+  ])("refuses a main_pipe %s", (_topic, exports) => {
+    const r = validateManifest(withMainPipe(exports));
+    expect(r.valid).toBe(false);
+    expect(r.errors).toEqual([
+      expect.stringContaining('"review_nda" is not listed in any domain under [exports]'),
+    ]);
   });
 
-  it("accepts a main_pipe with no exports at all", () => {
-    const raw = `
-[package]
-name = "tools"
-address = "github.com/a/b"
-version = "1.0.0"
-description = "Test."
-main_pipe = "review_nda"
-`;
-    expect(validateManifest(raw).valid).toBe(true);
+  it("accepts a main_pipe that a nested export domain lists", () => {
+    const r = validateManifest(withMainPipe('[exports.legal.contracts]\npipes = ["review_nda"]\n'));
+    expect(r.errors).toEqual([]);
+    expect(r.manifest!.package.main_pipe).toBe("review_nda");
   });
 
   it("still checks an exports section that is present", () => {

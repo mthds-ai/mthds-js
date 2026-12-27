@@ -2,7 +2,8 @@
 // scripts/registry/mthds-error-registry.json (scripts/vendor-error-registry.mjs vendors it): the
 // registry's version, base URL, extension prefixes and families, a constant per core code, the
 // typed parameters of every code, and the entry of every code a reader or an emitter needs, its
-// title, domain, retry verdict, status, templates, steps and parameter types.
+// title, domain, retry verdict, status, whether `??` tolerates it, templates, steps and parameter
+// types.
 //
 //   node scripts/gen-error-registry.mjs            writes the module
 //   node scripts/gen-error-registry.mjs --check    fails when the committed module differs
@@ -86,6 +87,9 @@ function moduleEntry(entry) {
     if (param.operator_only === true) kept.operator_only = true;
     params[name] = kept;
   }
+  if (entry.tolerable !== undefined && typeof entry.tolerable !== "boolean") {
+    throw new Error(`${entry.code}: tolerable is not a boolean: ${JSON.stringify(entry.tolerable)}`);
+  }
   const kept = {
     code: entry.code,
     title: entry.title,
@@ -94,6 +98,8 @@ function moduleEntry(entry) {
     raised_as: entry.raised_as,
   };
   if (entry.status !== undefined) kept.status = entry.status;
+  // The registry leaves the member out of a code `??` does not tolerate; the module states it.
+  kept.tolerable = entry.tolerable === true;
   kept.detail = entry.detail;
   kept.steps = {
     actor: { kind: entry.steps.actor.kind, detail: entry.steps.actor.detail },

@@ -27,9 +27,8 @@
  *     Nothing displays it: a result is labelled by its concept and a list entry
  *     by its index, exactly as the input-form page already rules for list items.
  *     It is an address, not a label.
- *   - **`presence`.** Three-valued on an input slot; an output has no marker —
- *     `!` MUST NOT appear on one, and `?` is stated by the contract's
- *     `optional`.
+ *   - **`presence`.** Stated on an input slot; the markers an output takes, `?`
+ *     and `??`, are stated by the contract's `presence`, never on this node.
  *   - **`gating`.** Whether the run waits for the slot. Meaningless for a
  *     result.
  *

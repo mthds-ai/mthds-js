@@ -7,6 +7,7 @@ import {
   isValidVersionConstraint,
   METHOD_NAME_RE,
   presentationKeyFaults,
+  unlistedMainPipeFault,
   MTHDS_STANDARD_VERSION,
   satisfiesMthdsStandardVersion,
 } from "./schema.js";
@@ -51,6 +52,17 @@ function validateExportNode(node: unknown, path: string, errors: string[]): void
     } else {
       // Nested sub-domain
       validateExportNode(value, `${path}.${key}`, errors);
+    }
+  }
+}
+
+/** Add every pipe an `[exports]` node lists, its nested domains included, to `listed`. */
+function collectListedPipes(node: unknown, listed: Set<string>): void {
+  if (!node || typeof node !== "object" || Array.isArray(node)) return;
+  for (const [key, value] of Object.entries(node)) {
+    if (key !== "pipes") collectListedPipes(value, listed);
+    else if (Array.isArray(value)) {
+      for (const pipe of value) if (typeof pipe === "string") listed.add(pipe);
     }
   }
 }
@@ -249,10 +261,8 @@ export function validateManifest(raw: string): ValidationResult {
   }
 
   // --- [exports] section (optional, hierarchical) ---
-  // The manifest format makes [exports] optional, and the main pipe is exported by virtue of being
-  // main_pipe, whether or not [exports] lists it (mthds/docs/spec/manifest-format.md, "Main
-  // Pipe"), so neither an absent section nor an unlisted main pipe is a fault. A section that is
-  // present is still checked.
+  // The manifest format makes [exports] optional, so an absent section is no fault of its own, but
+  // a main_pipe must be listed in it (mthds/docs/spec/manifest-format.md, "Main Pipe").
   const exports = parsed["exports"];
   if (exports !== undefined) {
     if (exports === null || typeof exports !== "object" || Array.isArray(exports)) {
@@ -269,6 +279,14 @@ export function validateManifest(raw: string): ValidationResult {
         validateExportNode(node, domain, errors);
       }
     }
+  }
+
+  // A main_pipe that is no pipe code is already refused above, for that alone.
+  if (typeof mainPipe === "string" && isPipeCodeValid(mainPipe)) {
+    const listed = new Set<string>();
+    for (const node of Object.values((exports ?? {}) as object)) collectListedPipes(node, listed);
+    const fault = unlistedMainPipeFault(mainPipe, listed);
+    if (fault !== undefined) errors.push(fault);
   }
 
   // --- [dependencies] section — not allowed ---

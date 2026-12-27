@@ -237,6 +237,12 @@ export interface RegistryEntry {
   readonly raised_as: RaisedAs;
   /** The HTTP status of a code raised as a problem; a client code and a warning have none. */
   readonly status?: number;
+  /**
+   * Whether the output marker `??` tolerates a failure with this code, turning it into an absence
+   * that carries the problem. A registry document leaves it out of an entry that is not tolerable;
+   * `isTolerableCode` answers for a code of any registry.
+   */
+  readonly tolerable: boolean;
   /** The template of the problem's `detail`. */
   readonly detail: string;
   /** The step for the domain's actor, and the step for any other reader. */

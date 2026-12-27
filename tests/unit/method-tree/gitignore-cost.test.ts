@@ -26,7 +26,8 @@ const encode = (text: string): Uint8Array => new TextEncoder().encode(text);
  * included, lasts at least `GROWTH_SAMPLE_MS`, ten ticks at the coarser rate.
  */
 function cpuMs(): number {
-  const { user, system } = process.threadCpuUsage();
+  // Node before 22.19 has no per-thread clock, so there the whole process's is read.
+  const { user, system } = process.threadCpuUsage?.() ?? process.cpuUsage();
   return (user + system) / 1000;
 }
 
@@ -276,17 +277,20 @@ describe("what a long pattern or path costs", () => {
     ).toBeLessThan(LINEAR_GROWTH);
   });
 
-  it("matches a pattern repeating a double star segment in linear time", () => {
-    // Each `**/a*/` can take any directory of the path, and only the name at the end refuses it.
-    // The matcher this one replaced tried every way to place them: 16 segments took more than ten
-    // times as long as 12.
-    const path = `${"ab/".repeat(200)}c`;
-    const small = PatternList.fromEntries([`${"**/a*/".repeat(4)}[b]`], "");
-    const large = PatternList.fromEntries([`${"**/a*/".repeat(64)}[b]`], "");
-    expect(large.lastMatch(path, false)).toBeUndefined();
-    expect(large.lastMatch(`${"ab/".repeat(200)}b`, false)?.line).toBe(1);
-    expect(growth(askAll(small, [path]), askAll(large, [path]), LINEAR_GROWTH)).toBeLessThan(
-      LINEAR_GROWTH,
-    );
+  it("refuses a path a pattern repeating a double star segment nearly matches cheaply", () => {
+    // Each `**/a*/` can take any directory of the path, whose bytes and whose end pass every check
+    // before the walk: only the walk finds that no `b` starts the last name. A matcher that tries
+    // every way to place the segments, as this package's earlier one did, never ends here.
+    const directories = "ab/".repeat(200);
+    const repeated = (count: number): PatternList =>
+      PatternList.fromEntries([`${"**/a*/".repeat(count)}b*c`], "");
+    const small = repeated(4);
+    const large = repeated(64);
+    for (const list of [small, large]) {
+      expect(list.lastMatch(`${directories}cbc`, false)).toBeUndefined();
+      expect(list.lastMatch(`${directories}bbc`, false)?.line).toBe(1);
+    }
+    const paths = [`${directories}cbc`];
+    expect(growth(askAll(small, paths), askAll(large, paths), NO_GROWTH)).toBeLessThan(NO_GROWTH);
   });
 });

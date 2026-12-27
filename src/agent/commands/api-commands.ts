@@ -19,6 +19,8 @@ import {
   errorFormat,
   agentErrorOf,
   unexpectedProblem,
+  warnWithheldFiles,
+  withheldExtras,
 } from "../output.js";
 import { fileErrorReason } from "../problems.js";
 import { buildProblem } from "../../problems/build.js";
@@ -26,6 +28,7 @@ import type { Problem, ProblemItem } from "../../problems/types.js";
 import { isApiRunner } from "../../cli/commands/utils.js";
 import { MethodTargetError, resolveMethodTarget } from "../../runners/method-target.js";
 import type { ResolvedMethodTarget } from "../../runners/method-target.js";
+import type { SecretFinding } from "../../runners/secret-files.js";
 import { MethodTreeError } from "../../method-tree/exceptions.js";
 import { readMember } from "../../method-tree/file-reading.js";
 import type { PipeIORequest, PipeIOResponse, Runner } from "../../runners/types.js";
@@ -119,6 +122,7 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
           options.allowSignatures ?? false,
           options.format,
           errorFormat(),
+          resolved.withheld,
         );
         warnGraphNotDrawn(options);
       },
@@ -178,6 +182,7 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
           options.allowSignatures ?? false,
           options.format,
           errorFormat(),
+          resolved.withheld,
         );
       },
     );
@@ -248,6 +253,7 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
           resolved.method,
           options.pipe ?? resolved.entryPipeRef,
           inputsRendering(options),
+          resolved.withheld,
         );
       },
     );
@@ -288,6 +294,7 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
         resolved.method,
         options.pipe ?? resolved.entryPipeRef,
         inputsRendering(options),
+        resolved.withheld,
       );
     });
 
@@ -391,7 +398,7 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
         },
       ): Promise<void> => {
         const runner = safeCreateRunner(makeRunner);
-        const startOptions = await resolveStartOptions(
+        const { startOptions, withheld } = await resolveStartOptions(
           runner,
           target,
           options,
@@ -400,8 +407,9 @@ export function registerApiRunnerCommands(program: Command, makeRunner: () => Ru
         try {
           const ack = await runner.start(startOptions);
           agentSuccess({ ...ack });
+          warnWithheldFiles(withheld);
         } catch (err) {
-          agentErrorOf(err, unexpectedProblem);
+          agentErrorOf(err, unexpectedProblem, withheldExtras(withheld));
         }
       },
     );
@@ -623,7 +631,8 @@ function collectLibraryDir(value: string, previous: string[]): string[] {
  * lister refuses, is a `client.argument_invalid`; a file or directory that cannot be
  * read is a `client.file_unreadable` with the system's reason, a target the system cannot find or
  * refuses being refused before the runner is asked anything; a handshake that fails is relayed as
- * its problem.
+ * its problem. The secret files left out of the tree are in `withheld`, which the command writes
+ * once it has succeeded (`warnWithheldFiles`) or beside its failure (`withheldExtras`).
  */
 async function resolveMethodOrError(
   runner: Runner,
@@ -811,13 +820,18 @@ export function methodSelector(target: string): InputsSelector {
  *   qualified ref the server picked rather than the `--pipe` the caller may have
  *   omitted. JSON prints the `{success, pipe_ref, inputs}` envelope; TOML prints the
  *   raw template on stdout, as `pipelex-agent inputs --format toml` does.
+ *
+ * `withheld`, the secret files left out of the method sent, is named in a warning after the
+ * template, or beside the failure.
  */
 export async function emitInputsTemplate(
   runner: Runner,
   selector: InputsSelector,
   pipeRef: string | undefined,
   rendering: InputsRendering,
+  withheld: readonly SecretFinding[] = [],
 ): Promise<void> {
+  const leftOut = withheldExtras(withheld);
   if (!isApiRunner(runner)) {
     agentError(
       agentProblem(
@@ -835,14 +849,17 @@ export async function emitInputsTemplate(
   try {
     result = await runner.pipeIo(request);
   } catch (err) {
-    agentErrorOf(err, unexpectedProblem);
+    agentErrorOf(err, unexpectedProblem, leftOut);
   }
 
   if (!result.is_valid) {
     // A 200 `is_valid: false` is a PRODUCED verdict, not a transport/runtime
     // failure — the `method.invalid` problem holding the verdict's items, the same
     // one `runProtocolValidate` writes, with `is_valid: false` beside it.
-    agentError(methodInvalidProblem(result.errors, result.message), { is_valid: false });
+    agentError(methodInvalidProblem(result.errors, result.message), {
+      is_valid: false,
+      ...leftOut,
+    });
   }
 
   let resolvedRef: string;
@@ -850,7 +867,7 @@ export async function emitInputsTemplate(
   try {
     ({ pipeRef: resolvedRef, descriptor } = selectedInputDescriptor(result));
   } catch (err) {
-    agentErrorOf(err, unexpectedProblem);
+    agentErrorOf(err, unexpectedProblem, leftOut);
   }
 
   let rendered: string | undefined;
@@ -868,6 +885,7 @@ export async function emitInputsTemplate(
       unexpectedProblem(
         `Cannot render the inputs template of '${resolvedRef}': ${(err as Error).message}`,
       ),
+      leftOut,
     );
   }
 
@@ -877,10 +895,12 @@ export async function emitInputsTemplate(
     process.stdout.write(
       rendered.length > 0 ? rendered : `# Pipe '${resolvedRef}' declares no inputs.\n`,
     );
+    warnWithheldFiles(withheld);
     return;
   }
   // `TemplateFloat` serializes through its `toJSON`, so the envelope carries plain numbers.
   agentSuccess({ success: true, pipe_ref: resolvedRef, inputs: template ?? {} });
+  warnWithheldFiles(withheld);
 }
 
 /** A target that names something on this machine: a relative or absolute path, a `.mthds` file, or anything that exists on disk. */
@@ -923,6 +943,7 @@ function resolveRunInputs(options: {
   return undefined;
 }
 
+/** What `run start` sends, and the secret files left out of its method. */
 async function resolveStartOptions(
   runner: Runner,
   target: string | undefined,
@@ -937,7 +958,7 @@ async function resolveStartOptions(
     extra?: string;
   },
   libraryDirs: readonly string[],
-): Promise<StartOptions> {
+): Promise<{ startOptions: StartOptions; withheld: readonly SecretFinding[] }> {
   const outputs = {
     output_name: options.outputName,
     output_multiplicity: parseMultiplicity(options.outputMultiplicity),
@@ -949,7 +970,8 @@ async function resolveStartOptions(
   // runner is the source of truth for what `extra` it accepts — the SDK and CLI
   // never name those args.
   if (!target && !options.content) {
-    return { pipe_code: options.pipe, inputs: resolveRunInputs(options), ...outputs, extra };
+    const inputs = resolveRunInputs(options);
+    return { startOptions: { pipe_code: options.pipe, inputs, ...outputs, extra }, withheld: [] };
   }
   // A directory target's own `inputs.json` is its inputs when none are given, read only when it
   // is a regular file. The membership rule keeps a run's inputs file out of every tree, so it
@@ -974,13 +996,14 @@ async function resolveStartOptions(
       ),
     );
   }
-  return {
+  const startOptions: StartOptions = {
     ...resolved.method,
     pipe_code: pipeCode,
     inputs: autoDetectedInputs ?? resolveRunInputs(options),
     ...outputs,
     extra,
   };
+  return { startOptions, withheld: resolved.withheld };
 }
 
 /** Parse `--extra <json>` into the generic extension passthrough — a JSON object of server-defined args. */
@@ -1052,6 +1075,9 @@ function normValidateFormat(format?: string): "markdown" | "json" {
  * JSON envelope and the invalid arm to this CLI's own Markdown rendering of the problem,
  * so output is never empty. A no-verdict condition is written in the error format too,
  * rendered by this CLI, since no server Markdown rides a non-200.
+ *
+ * `withheld`, the secret files left out of the method sent, is named in a warning after a valid
+ * verdict, or beside the failure.
  */
 export async function runProtocolValidate(
   runner: Runner,
@@ -1059,7 +1085,9 @@ export async function runProtocolValidate(
   allowSignatures: boolean,
   outputFormat?: string,
   errorFormat?: string,
+  withheld: readonly SecretFinding[] = [],
 ): Promise<void> {
+  const leftOut = withheldExtras(withheld);
   const successWantsMarkdown = normValidateFormat(outputFormat) === "markdown";
   const errorWantsMarkdown = normValidateFormat(errorFormat ?? outputFormat) === "markdown";
   chooseErrorFormat(errorWantsMarkdown ? "markdown" : "json");
@@ -1084,19 +1112,20 @@ export async function runProtocolValidate(
     if (report.is_valid === false) {
       const problem = methodInvalidProblem(report.errors, report.message);
       if (errorWantsMarkdown && renderedMarkdown !== undefined) {
-        agentMarkdownError(renderedMarkdown, problem);
+        agentMarkdownError(renderedMarkdown, problem, leftOut);
       }
-      agentError(problem, { is_valid: false });
+      agentError(problem, { is_valid: false, ...leftOut });
     }
     if (successWantsMarkdown && renderedMarkdown !== undefined) {
       agentMarkdownSuccess(renderedMarkdown);
-      return;
+    } else {
+      agentSuccess({ success: true, ...report });
     }
-    agentSuccess({ success: true, ...report });
+    warnWithheldFiles(withheld);
   } catch (err) {
     // Only no-verdict conditions reach here now: a request-shape 422 (a malformed
     // body, a tree the runner refuses), auth, or a server fault. Their problem is
     // relayed whole, and never carries `is_valid`, which rides only a verdict.
-    agentErrorOf(err, unexpectedProblem);
+    agentErrorOf(err, unexpectedProblem, leftOut);
   }
 }

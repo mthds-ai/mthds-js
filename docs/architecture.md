@@ -79,6 +79,8 @@ src/runners/pipelex/
   runner.ts                   PipelexRunner (drives the pipelex CLI on this machine)
 src/runners/
   method-target.ts            resolveMethodTarget: a command line's path or --content and -L into one method tree
+  tree-screening.ts           screenMethodTree: leaving the secret files out of a tree before a command sends it
+  secret-files.ts             the rule for what counts as a secret file, by its name or by a key format in its bytes
   bundle.ts                   writing a files map to disk for the pipelex runner
   types.ts                    Runner interface (extends MTHDSProtocol<DictPipeOutput>) + Runners enum + pipe-io types
   registry.ts                 createRunner() factory

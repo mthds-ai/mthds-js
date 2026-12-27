@@ -21,6 +21,8 @@ import type { BuildProblemOptions } from "../problems/build.js";
 import type { Problem } from "../problems/types.js";
 import { serverAnswerOf } from "../runners/api/exceptions.js";
 import type { ServerAnswer } from "../runners/api/exceptions.js";
+import type { SecretFinding } from "../runners/secret-files.js";
+import { describeWithheldFilesInline } from "../runners/tree-screening.js";
 import { noteProblem } from "../usage-stats/outcome.js";
 
 // ── Re-export BinaryRecoveryInfo for callers ────────────────────────
@@ -168,10 +170,15 @@ export function errorExtras(err: unknown): AgentErrorExtras {
 
 /**
  * Write the failure of an error a command caught and exit 1: its problem (`problemOfError`), with
- * what the server answered beside it when the error is an answer of the runtime (`errorExtras`).
+ * what the server answered beside it when the error is an answer of the runtime (`errorExtras`),
+ * and the command's own `extras`.
  */
-export function agentErrorOf(err: unknown, fallback: (message: string) => Problem): never {
-  agentError(problemOfError(err, fallback), errorExtras(err));
+export function agentErrorOf(
+  err: unknown,
+  fallback: (message: string) => Problem,
+  extras: AgentErrorExtras = {},
+): never {
+  agentError(problemOfError(err, fallback), { ...errorExtras(err), ...extras });
 }
 
 /** The catch-all problem, `runtime.unexpected`, of a failure no other code describes. */
@@ -206,6 +213,17 @@ export interface AgentErrorExtras {
    * `client.response_unreadable`. A member the runtime's problem holds under this name is kept.
    */
   server_answer?: AgentServerAnswer;
+  /**
+   * The secret files left out of the method sent (`withheldExtras`), each with the reason and
+   * never the matched text, on every failure raised once the method was sent: a step reading one
+   * of them finds it missing, which can be why the command failed.
+   */
+  withheld_files?: readonly SecretFinding[];
+}
+
+/** The extras naming the secret files left out of the method sent, none when there is none. */
+export function withheldExtras(withheld: readonly SecretFinding[]): AgentErrorExtras {
+  return withheld.length === 0 ? {} : { withheld_files: withheld };
 }
 
 /**
@@ -247,8 +265,8 @@ function fenced(text: string): string {
 /**
  * The extras of a failure rendered as Markdown sections after the problem's own, so that the
  * default error stream says what the JSON form carries: what the runtime answered, the command
- * that installs a missing tool, the methods the resolver refused with their reasons, and what
- * mthds.sh answered for each method.
+ * that installs a missing tool, the methods the resolver refused with their reasons, what
+ * mthds.sh answered for each method, and the secret files that were not sent.
  */
 function renderExtrasMarkdown(extras: AgentErrorExtras): string {
   const sections: string[] = [];
@@ -279,6 +297,13 @@ function renderExtrasMarkdown(extras: AgentErrorExtras): string {
       return `- \`${inline(registration.name)}\`: ${outcome}${said === undefined ? "" : ` (${inline(said)})`}`;
     });
     sections.push(`### Registrations\n\n${lines.join("\n")}`);
+  }
+  const withheld = extras.withheld_files ?? [];
+  if (withheld.length > 0) {
+    const lines = withheld.map((file) => `- \`${file.path}\`: ${file.reason}`);
+    sections.push(
+      `### Files not sent\n\nThese files of the method look like secrets, so they were not sent, and a step that reads one finds it missing.\n\n${lines.join("\n")}`,
+    );
   }
   return sections.map((section) => `\n${section}\n`).join("");
 }
@@ -314,13 +339,28 @@ export function agentWarning(message: string, members: Record<string, unknown> =
 }
 
 /**
+ * Warn that secret files were left out of the method sent, once the command has succeeded; a
+ * failure carries them itself (`withheldExtras`), so its problem stays the one document on stderr.
+ * Nothing when there is none.
+ */
+export function warnWithheldFiles(withheld: readonly SecretFinding[]): void {
+  if (withheld.length === 0) return;
+  agentWarning(describeWithheldFilesInline(withheld), { withheld_files: withheld });
+}
+
+/**
  * Write a failure a runner rendered as Markdown on stderr and exit 1 — the `--format markdown`
  * arm of an invalid verdict, which the runner renders as it renders the valid arm. `problem` is
  * the one the JSON arm would write, noted for the usage statistics as `agentError` notes it, so
- * both arms count the failure alike.
+ * both arms count the failure alike, and `extras` are written as sections after the runner's text.
  */
-export function agentMarkdownError(markdown: string, problem: Problem): never {
+export function agentMarkdownError(
+  markdown: string,
+  problem: Problem,
+  extras?: AgentErrorExtras,
+): never {
   noteProblem(problem);
-  process.stderr.write(markdown.endsWith("\n") ? markdown : markdown + "\n");
+  const rendered = markdown.endsWith("\n") ? markdown : markdown + "\n";
+  process.stderr.write(rendered + renderExtrasMarkdown(keptExtras(problem, extras)));
   process.exit(1);
 }

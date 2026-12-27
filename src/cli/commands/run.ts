@@ -4,6 +4,7 @@ import { printLogo } from "./index.js";
 import { resolveMethodTarget } from "../../runners/method-target.js";
 import { ProblemError, argumentInvalid } from "../../problems/errors.js";
 import { isApiRunner, isPipelexRunner, extractPassthroughArgs } from "./utils.js";
+import { warnWithheldFiles } from "./withheld-files.js";
 import { formatCliError } from "./error-output.js";
 import { noteCancelled } from "../../usage-stats/outcome.js";
 import { createRunner } from "../../runners/registry.js";
@@ -64,8 +65,9 @@ function pipelexRunFlags(runner: Runner, cli: RunOptions): PipelexRunFlags {
 /**
  * Resolve a bundle target into the run options that send its method tree. On the
  * API runner the tree is listed within the runner's announced limits and the `-L`
- * directories must belong to it (`resolveMethodTarget`); the pipelex runner hands
- * `-L` to pipelex itself, so only the target is listed. A `.mthds` file target
+ * directories must belong to it (`resolveMethodTarget`), and its secret files are left
+ * out and named on stderr; the pipelex runner hands `-L` to pipelex itself and reads the
+ * method where it is, so only the target is listed, and nothing is left out of it. A `.mthds` file target
  * runs its own `main_pipe` unless `--pipe` says otherwise, and is the entry a
  * local runner points `run bundle` at.
  */
@@ -80,6 +82,7 @@ async function bundleRunOptions(
     { path: target },
     api ? (cli.libraryDir ?? []) : [],
     limits,
+    { screenSecrets: api },
   );
   const options: StartOptions = { ...resolved.method };
   if (resolved.entry !== null) options.bundleMain = resolved.entry;
@@ -94,6 +97,7 @@ async function bundleRunOptions(
     );
   }
   if (pipeCode) options.pipe_code = pipeCode;
+  warnWithheldFiles(resolved.withheld);
   return withInputs(options, cli.inputs);
 }
 

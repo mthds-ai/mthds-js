@@ -150,7 +150,7 @@ export function readHints(raw: unknown): Record<string, string> {
 }
 
 const CONCEPT_REF =
-  /^(?:([a-z][a-z0-9_]*)->)?(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\])?([?!])?$/;
+  /^(?:([a-z][a-z0-9_]*)->)?(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\])?(?:\?\??|!)?$/;
 
 interface ConceptRefParts {
   /** The package alias of a package-qualified ref, `alias->domain.Code`. */
@@ -162,7 +162,7 @@ interface ConceptRefParts {
 
 /**
  * A concept ref, `Code`, `domain.Code` or `alias->domain.Code`, with an optional `[]`/`[N]` and
- * an optional `?`/`!`.
+ * an optional presence marker, `?`, `??` or `!`.
  */
 export function parseConceptRef(raw: unknown): ConceptRefParts | null {
   if (typeof raw !== "string") return null;

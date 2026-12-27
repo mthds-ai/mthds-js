@@ -386,10 +386,33 @@ describe("agentPackageInit", () => {
     expect(manifest.display_name).toBe("x".repeat(128));
   });
 
-  it("errors on invalid mainPipe with actionable hint", async () => {
-    await expect(agentPackageInit({ ...baseOpts, mainPipe: "Not-Valid" })).rejects.toThrow(
+  it("lists a main pipe given with its domain under [exports]", async () => {
+    await agentPackageInit({ ...baseOpts, mainPipe: "legal.contracts.review_nda" });
+
+    expect(capturedResult!.manifest).toMatchObject({
+      main_pipe: "review_nda",
+      exports: { "legal.contracts": { pipes: ["review_nda"] } },
+    });
+  });
+
+  it("refuses a main pipe under a reserved domain", async () => {
+    await expect(agentPackageInit({ ...baseOpts, mainPipe: "native.extract" })).rejects.toThrow(
       "agentError called",
     );
+
+    expect(capturedError!.problem.params).toEqual({
+      argument: "--main-pipe",
+      reason: "reserved_domain",
+    });
+  });
+
+  it.each([
+    ["an uppercase code", "Not-Valid"],
+    ["no code", "legal."],
+    ["an invalid domain", "Legal.review_nda"],
+    ["another package's domain", "acme->legal.review_nda"],
+  ])("errors on a mainPipe with %s", async (_topic, mainPipe) => {
+    await expect(agentPackageInit({ ...baseOpts, mainPipe })).rejects.toThrow("agentError called");
 
     expect(capturedError!.problem).toMatchObject({
       code: "client.argument_invalid",

@@ -104,18 +104,28 @@ export function isAbsenceDocument(value: unknown): value is AbsenceDocument {
   return isObject(value) && value._absent === true;
 }
 
+function hasCommonMembers(value: unknown): value is AbsenceCommon {
+  return (
+    isObject(value) &&
+    typeof value.variable_name === "string" &&
+    typeof value.kind === "string" &&
+    typeof value.reason === "string"
+  );
+}
+
 /**
- * Whether an absence is of a kind this version of the standard defines and carries the member that
+ * Whether an absence is of a kind this version of the standard defines and carries the members that
  * kind requires, so its members can be read by kind. An absence that is not is still an absence,
  * whose `reason` is the one thing to show.
  */
 export function isKnownAbsence(absence: Absence): absence is KnownAbsence {
+  if (!hasCommonMembers(absence)) return false;
   switch (absence.kind) {
     case "declared_absent":
     case "not_provided":
       return true;
     case "skipped":
-      return isObject(absence.upstream);
+      return hasCommonMembers(absence.upstream);
     case "failed":
       return isProblem(absence.problem);
     default:

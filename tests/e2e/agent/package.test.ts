@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { spawnSync } from "node:child_process";
-import { appendFileSync, mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -324,17 +324,14 @@ describe("mthds-agent package (e2e)", () => {
         "--display-name",
         "Round Trip Test",
         "--main-pipe",
-        "run_it",
+        "trips.run_it",
         "--authors",
         "Alice,Bob",
         "--license",
         "MIT",
       );
       expect(initResult.status).toBe(0);
-      const written = parseJson(initResult.stdout).manifest as Record<string, unknown>;
-      // The author lists the main pipe under the domain that defines it, which init cannot know.
-      appendFileSync(join(tmpDir, "METHODS.toml"), '\n[exports.trips]\npipes = ["run_it"]\n');
-      const initManifest = { ...written, exports: { trips: { pipes: ["run_it"] } } };
+      const initManifest = parseJson(initResult.stdout).manifest as Record<string, unknown>;
 
       // List — should return identical manifest
       const listResult = runAgent("package", "list", "-C", tmpDir);

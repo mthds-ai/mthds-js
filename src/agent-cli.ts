@@ -308,7 +308,10 @@ packageCmd
   .option("--license <license>", "License identifier (e.g. MIT)")
   .option("--name <name>", "Method name")
   .option("--display-name <displayName>", "Display name (human-readable, max 128 chars)")
-  .option("--main-pipe <pipe>", "Main pipe code; list it under [exports] too")
+  .option(
+    "--main-pipe <pipe>",
+    "Main pipe as domain.code, listed under [exports]; a bare code is not listed",
+  )
   .option("--force", "Overwrite existing METHODS.toml")
   .option("-C, --package-dir <path>", "Package directory (defaults to current directory)")
   .description("Initialize a new METHODS.toml")

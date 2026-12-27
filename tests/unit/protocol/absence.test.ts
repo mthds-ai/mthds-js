@@ -136,6 +136,7 @@ describe("isKnownAbsence", () => {
     ["a kind a later standard adds", { kind: "not_attempted" }],
     ["a failed absence with no problem", { kind: "failed" }],
     ["a skipped absence with no upstream", { kind: "skipped" }],
+    ["a skipped absence whose upstream says nothing", { kind: "skipped", upstream: {} }],
   ])("does not vouch for %s, whose reason stays readable", (_topic, members) => {
     const absence: Absence = { variable_name: "a", reason: "Why it is missing.", ...members };
     expect(isKnownAbsence(absence)).toBe(false);

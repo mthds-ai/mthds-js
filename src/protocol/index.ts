@@ -79,8 +79,9 @@ export type { StuffContentOrData, PipelineInputs } from "./pipeline_inputs.js";
 
 // ── The absence document ─────────────────────────────────────────────
 // What stands where the content of an absent value would (the standard's CLI I/O contract), in a
-// run's result included, and how a reader tells it from a value.
-export { ABSENCE_KINDS, isAbsenceDocument, isKnownAbsence } from "./absence.js";
+// run's result and the slot of a list's missing item included, and how a reader tells it from a
+// value.
+export { ABSENCE_KINDS, firstAbsence, isAbsenceDocument, isKnownAbsence } from "./absence.js";
 export type {
   Absence,
   AbsenceDocument,
@@ -89,6 +90,8 @@ export type {
   DeclaredAbsence,
   FailedAbsence,
   KnownAbsence,
+  ListWithGaps,
+  NotAttemptedAbsence,
   NotProvidedAbsence,
   SkippedAbsence,
   UnknownAbsence,

@@ -1,5 +1,5 @@
 /**
- * A method's default readings, as MTHDS standard 13.0.0 pins them (docs/readings.md). The cases
+ * A method's default readings, as MTHDS standard 14.0.0 pins them (docs/readings.md). The cases
  * on small methods follow the standard's rule tables one by one, including where it departs from
  * the readings the graph library derived before the standard pinned them.
  */
@@ -11,6 +11,7 @@ import {
   routedPath,
   siteOfInvocation,
 } from "../../../src/readings/index.js";
+import { parseConceptRef } from "../../../src/readings/bundles.js";
 import type { MethodReadings, SiteReadings } from "../../../src/readings/index.js";
 
 const read = (toml: string, mainPipe?: string) => defaultReadings({ bundles: [toml], mainPipe });
@@ -111,7 +112,7 @@ output = "Doc"
       "t.main/step_4",
       "t.main/step_5",
     ]);
-    expect(readings.standardVersion).toBe("13.0.0");
+    expect(readings.standardVersion).toBe("14.0.0");
   });
 
   it("reads a stated role and derives the rest by position", () => {
@@ -1462,5 +1463,73 @@ prompt = "Write"
     const plain = read(method(""));
     expect(site(plain, "judge").stage.value).toBe("judgment");
     expect(read(method(marker))).toEqual(plain);
+  });
+});
+
+describe("a list whose items may be absent", () => {
+  const method = (list: string, reading: string) => `
+domain = "t"
+main_pipe = "main"
+[concept.Review]
+description = "A review"
+[concept.Review.structure]
+call = { description = "The call", hints = { part = "verdict" }, choices = ["go", "stop"] }
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+inputs = { pages = "Image${list}", photos = "Image${list}" }
+output = "Text"
+steps = [
+  { pipe = "judge_all", result = "reviews" },
+  { pipe = "write", result = "letter" },
+]
+[pipe.judge_all]
+type = "PipeBatch"
+description = "Judges every page"
+inputs = { pages = "Image${list}" }
+output = "Review${list}"
+branch_pipe_code = "judge"
+input_list_name = "pages"
+input_item_name = "page"
+[pipe.judge]
+type = "PipeLLM"
+description = "Judges"
+inputs = { page = "Image" }
+output = "Review${reading}"
+prompt = "Judge $page"
+[pipe.write]
+type = "PipeLLM"
+description = "Writes"
+inputs = { reviews = "Review${list}", photos = "Image${list}" }
+output = "Text"
+prompt = "Write from @reviews and @photos"
+`;
+
+  it("reads as the same list without the marker", () => {
+    const plain = read(method("[]", ""));
+    expect(site(plain, "judge").stage.value).toBe("judgment");
+    expect(read(method("?[]", "??"))).toEqual(plain);
+  });
+
+  it("is an open list of its concept", () => {
+    expect(parseConceptRef("acme->legal.Clause?[]")).toEqual({
+      alias: "acme",
+      domain: "legal",
+      code: "Clause",
+      multiplicity: true,
+    });
+  });
+
+  it.each([
+    "Clause?[3]",
+    "Clause![]",
+    "Clause??[]",
+    "Clause?[]!",
+    "Clause?[]?",
+    "Clause[]?",
+    "Clause[]!",
+    "Clause[3]??",
+  ])("reads no concept in %s", (ref) => {
+    expect(parseConceptRef(ref)).toBeNull();
   });
 });

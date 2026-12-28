@@ -1,6 +1,6 @@
 # Default readings
 
-A method's **default readings** say what each of its steps, inputs and values reads as where its intent hints are silent: each step's stage, task, focus and stakes, each method input's role, each value's standing, and the subject's thread. The MTHDS standard defines them, rule by rule, on its "Default Readings" page (`docs/spec/default-readings.md` in the standard), and this package implements the rules the standard pinned at version `13.0.0` (`DEFAULT_READINGS_STANDARD_VERSION`). Every reading carries its source: **stated**, by a hint the method writes, or **derived**, by a named rule of the standard.
+A method's **default readings** say what each of its steps, inputs and values reads as where its intent hints are silent: each step's stage, task, focus and stakes, each method input's role, each value's standing, and the subject's thread. The MTHDS standard defines them, rule by rule, on its "Default Readings" page (`docs/spec/default-readings.md` in the standard), and this package implements the rules the standard pinned at version `14.0.0` (`DEFAULT_READINGS_STANDARD_VERSION`). Every reading carries its source: **stated**, by a hint the method writes, or **derived**, by a named rule of the standard.
 
 The readings are presentation, never validity: no reading makes a method valid or invalid, and a consumer that presents none stays correct. A consumer that presents one presents this one, so a drawing of a method, a view of its runs and a documentation page read it alike.
 

@@ -224,8 +224,8 @@ export function projectConceptComments(
 }
 
 /**
- * The io-ref notation for one declared slot — `Concept`, `Concept[]`, `Concept[2]`,
- * `Concept?`, `Concept!`.
+ * The io-ref notation for one declared slot — `Concept`, `Concept[]`, `Concept?[]`,
+ * `Concept[2]`, `Concept?`, `Concept!`.
  *
  * Rebuilt from the descriptor, because that is all a client projection has: the
  * concept reference, the multiplicity the `list` node states, and the authored
@@ -237,11 +237,15 @@ export function formatSlotSignature(field: InputFormTopLevelField): string {
   return `${field.concept_ref ?? ""}${multiplicitySuffix(field)}${presenceSymbol(field.presence)}`;
 }
 
-/** The io-ref plurality suffix: none for a single slot, `[]` for a variable list, `[N]` for a fixed one. */
+/**
+ * The io-ref plurality suffix: none for a single slot, `[]` for a variable list, `?[]` for one whose
+ * items may be absent, `[N]` for a fixed one.
+ */
 function multiplicitySuffix(field: InputFormItem): string {
   switch (field.kind) {
     case "list":
-      return field.item_count === undefined ? "[]" : `[${field.item_count}]`;
+      if (field.item_count !== undefined) return `[${field.item_count}]`;
+      return field.optional_items === true ? "?[]" : "[]";
     case "text":
     case "prose":
     case "date":

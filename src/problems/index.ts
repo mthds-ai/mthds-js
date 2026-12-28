@@ -56,6 +56,7 @@ export type {
 export {
   PROBLEM_CODE_PATTERN,
   codeFamily,
+  isBatchStoppingCode,
   isCoreErrorCode,
   isTolerableCode,
   registryEntry,

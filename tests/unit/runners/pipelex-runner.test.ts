@@ -461,6 +461,33 @@ describe("PipelexRunner", () => {
       expect(root.clause!.concept).toBe("github.com/acme/legal::legal.Clause");
     });
 
+    it("passes a list result through with its gaps, each in the slot of its item", async () => {
+      const content = [
+        { readings: ["The meter reads 1204."] },
+        {
+          _absent: true,
+          variable_name: "readings",
+          kind: "not_attempted",
+          reason: "This item was not started.",
+          producing_pipe: "read_group",
+        },
+      ];
+      mockSpawnExit(0);
+      mockedExistsSync.mockReturnValue(true);
+      mockedReadFileSync.mockReturnValue(
+        JSON.stringify({ root: { readings: { concept: "notes.Reading", content } }, aliases: {} }),
+      );
+
+      const result = await runner.execute({ files: { "bundle.mthds": "bundle content" } });
+
+      const root = (
+        result.pipe_output as {
+          working_memory: { root: Record<string, { concept: string; content: unknown }> };
+        }
+      ).working_memory.root;
+      expect(root.readings!.content).toEqual(content);
+    });
+
     // Since standard 2.1.0 a stuff names its concept by its crate key wherever it travels,
     // the working memory a run writes included, so the reduction has nothing to rebuild.
     it.each([

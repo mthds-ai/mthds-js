@@ -1,5 +1,24 @@
 # Changelog
 
+## [v0.52.0] - 2026-12-28
+
+### Added
+
+- **Lists whose items may be absent, `X?[]`**: `mthds/protocol`, and `mthds` with it, types a list in which each missing item is an absence document in its own slot, as `ListWithGaps<Item>`, whose entries `isAbsenceDocument` narrows to a gap or a value. `firstAbsence(absence)` follows a chain of absences to the first one, whose `reason` is the one to show.
+- **`optional_items` on contracts and form descriptors**: `PipeInputContract`, `PipeOutputContract` and `ListFieldNode` gain the optional member `optional_items`, whose only value is `true`, present exactly for a slot declared `X?[]`. A contract or a descriptor without it, such as any written before, reads as `false` and still type-checks. The compact TOML inputs template signs such a slot `# concept: legal.Clause?[]`.
+- **The absence kind `not_attempted`**: `ABSENCE_KINDS` and `isKnownAbsence` know the kind of an item that a batch never started, typed `NotAttemptedAbsence`, which carries neither `problem` nor `upstream`. An exhaustive `switch` over `AbsenceKind` has one more case.
+- **Which error codes stop a batch**: `isBatchStoppingCode(code, extensionEntries?)`, exported by `mthds/errors`, `mthds/protocol` and `mthds`, says whether a batch starts no other item once one failed with that code, as with a spent quota. It answers for core codes and for an extension registry's, as `isTolerableCode` does, and only for a tolerable code.
+
+### Changed
+
+- **MTHDS standard `14.0.0` (Breaking)**: the package implements it, so a manifest requiring `>=14.0.0` is accepted, and `package init` writes that floor. A manifest whose `mthds_version` is capped below it, such as `^13.0.0`, `13.*` or `>=13.0.0, <14.0.0`, is no longer satisfied, so its method is skipped by `install`, `publish` and `share`. Open it to a floor such as `>=13.0.0`.
+- **The core error registry follows the standard `14.0.0`**: every `RegistryEntry` states the boolean `stops_batch` (Breaking for code that builds one), and the values of the `site` of `method.optional_unhandled` are described for `X?[]` too.
+- **The default readings read `X?[]`**: `defaultReadings` and `mthds readings` read an input or an output declared `X?[]` as they read `X[]`, where they took it for a concept they could not read.
+
+### Fixed
+
+- **A presence marker after brackets is no longer read**: `defaultReadings` and `mthds readings` read `X[]?`, `X[]!` or `X[3]??` as the list without its marker, though the standard refuses such a declaration. They now take it for a concept they cannot read, as they do `X?[3]`, and an input declared so gets the `invalid-concept-ref` diagnostic.
+
 ## [v0.51.0] - 2026-12-28
 
 ### Added

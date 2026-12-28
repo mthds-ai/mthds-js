@@ -1,6 +1,6 @@
 /**
  * The rules that derive a method's default readings where its hints are silent, as MTHDS
- * standard 13.0.0 pins them (`docs/spec/default-readings.md` in the standard).
+ * standard 14.0.0 pins them (`docs/spec/default-readings.md` in the standard).
  *
  * Each rule is named by the standard's id, and each reading a rule derives carries that id as
  * its source (`{ from: "derived", rule }`). The rules of one reading are tried in the order this
@@ -11,7 +11,7 @@
 import type { FocusWord, RoleWord, StageWord, TaskWord } from "../protocol/intent_hints.js";
 
 /** The standard version whose rules this package implements. */
-export const DEFAULT_READINGS_STANDARD_VERSION = "13.0.0";
+export const DEFAULT_READINGS_STANDARD_VERSION = "14.0.0";
 
 /** What a value is to the reader of a method. */
 export const VALUE_STANDINGS = ["deliverable", "finding", "working"] as const;

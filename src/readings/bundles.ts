@@ -150,7 +150,7 @@ export function readHints(raw: unknown): Record<string, string> {
 }
 
 const CONCEPT_REF =
-  /^(?:([a-z][a-z0-9_]*)->)?(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\])?(?:\?\??|!)?$/;
+  /^(?:([a-z][a-z0-9_]*)->)?(?:([A-Za-z0-9_][A-Za-z0-9_.]*)\.)?([A-Za-z0-9_]+)(?:\[(\d*)\]|(\?\[\])|\?\??|!)?$/;
 
 interface ConceptRefParts {
   /** The package alias of a package-qualified ref, `alias->domain.Code`. */
@@ -161,24 +161,25 @@ interface ConceptRefParts {
 }
 
 /**
- * A concept ref, `Code`, `domain.Code` or `alias->domain.Code`, with an optional `[]`/`[N]` and
- * an optional presence marker, `?`, `??` or `!`.
+ * A concept ref, `Code`, `domain.Code` or `alias->domain.Code`, alone or with one suffix: `[]` or
+ * `[N]`, a presence marker `?`, `??` or `!`, or `?[]`, a list whose items may be absent, which has
+ * the multiplicity of `[]`. The standard refuses any other combination, such as `[]?` or `?[N]`.
  */
 export function parseConceptRef(raw: unknown): ConceptRefParts | null {
   if (typeof raw !== "string") return null;
   const match = CONCEPT_REF.exec(raw.trim());
   if (!match) return null;
-  const [, alias, domain, code, multiplicity] = match;
+  const [, alias, domain, code, count, listWithGaps] = match;
   return {
     alias: alias ?? null,
     domain: domain ?? null,
     code,
     multiplicity:
-      multiplicity === undefined
-        ? null
-        : multiplicity === ""
-          ? true
-          : Number.parseInt(multiplicity, 10),
+      listWithGaps !== undefined || count === ""
+        ? true
+        : count === undefined
+          ? null
+          : Number.parseInt(count, 10),
   };
 }
 

@@ -91,12 +91,31 @@ export type SingleInputCountIsNull = Expect<
 export type FixedOutputCountIsNumber = Expect<
   Equal<Extract<PipeOutputContract, { multiplicity: "fixed" }>["item_count"], number>
 >;
-/** …markers never combine with multiplicity: a plural input is plain, a plural output never optional. */
+/** …a list as a whole is never absent: a plural input is plain, a plural output never optional… */
 export type PluralInputPresenceIsPlain = Expect<
   Equal<Extract<PipeInputContract, { multiplicity: "variable" | "fixed" }>["presence"], "plain">
 >;
 export type PluralOutputIsNeverOptional = Expect<
   Equal<Extract<PipeOutputContract, { multiplicity: "variable" | "fixed" }>["optional"], false>
+>;
+/** …and only a variable list says that its items may be absent, as `true` or not at all. */
+export type OnlyVariableInputHasOptionalItems = Expect<
+  Equal<
+    Extract<PipeInputContract, { multiplicity: "single" | "fixed" }>["optional_items"],
+    undefined
+  >
+>;
+export type OnlyVariableOutputHasOptionalItems = Expect<
+  Equal<
+    Extract<PipeOutputContract, { multiplicity: "single" | "fixed" }>["optional_items"],
+    undefined
+  >
+>;
+export type ContractOptionalItemsIsTrueOrAbsent = Expect<
+  Equal<(PipeInputContract | PipeOutputContract)["optional_items"], true | undefined>
+>;
+export type DescriptorOptionalItemsIsTrueOrAbsent = Expect<
+  Equal<ListFieldNode["optional_items"], true | undefined>
 >;
 export type NumberStatesInteger = Expect<Equal<NumberFieldNode["integer"], boolean>>;
 export type OutputOptionalIsTwoValued = Expect<Equal<PipeOutputContract["optional"], boolean>>;
@@ -179,6 +198,47 @@ const contract: PipeIOContract = {
     // wraps it; a plural output's would be the list envelope instead.
     json_schema: { type: "object" },
   },
+};
+
+// `Concept?[]` on both sides, and `Concept[]` as a producer before 14.0.0 wrote it.
+const gappyContract: PipeIOContract = {
+  inputs: {
+    groups: {
+      concept_ref: "notes.Group",
+      presence: "plain",
+      multiplicity: "variable",
+      item_count: null,
+      optional_items: true,
+      json_schema: { type: "array", items: { anyOf: [{ type: "object" }, { type: "object" }] } },
+    },
+    notes: {
+      concept_ref: "notes.Note",
+      presence: "plain",
+      multiplicity: "variable",
+      item_count: null,
+      json_schema: { type: "array", items: { type: "object" } },
+    },
+  },
+  output: {
+    concept_ref: "notes.Reading",
+    presence: "plain",
+    multiplicity: "variable",
+    item_count: null,
+    optional: false,
+    optional_items: true,
+    json_schema: { type: "object" },
+  },
+};
+
+const gappyList: InputFormTopLevelField = {
+  kind: "list",
+  name: "groups",
+  concept_ref: "notes.Group",
+  required: true,
+  presence: "plain",
+  gating: false,
+  item: { kind: "prose", concept_ref: "notes.Group", required: true },
+  optional_items: true,
 };
 
 // ── Negative cases: the closed shapes and the required per-kind slots ───────
@@ -446,7 +506,56 @@ const outputVariableTolerant: PipeOutputContract = {
   json_schema: {},
 };
 
+// `optional_items` is written on a `Concept?[]` slot only, and only as `true`.
+const inputOptionalItemsFalse: PipeInputContract = {
+  concept_ref: "x.Y",
+  presence: "plain",
+  multiplicity: "variable",
+  item_count: null,
+  // @ts-expect-error a slot without gaps leaves the member out
+  optional_items: false,
+  json_schema: {},
+};
+
+const inputSingleOptionalItems: PipeInputContract = {
+  concept_ref: "x.Y",
+  presence: "optional",
+  multiplicity: "single",
+  item_count: null,
+  // @ts-expect-error a single slot has no items
+  optional_items: true,
+  json_schema: {},
+};
+
+const outputFixedOptionalItems: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "plain",
+  multiplicity: "fixed",
+  item_count: 2,
+  optional: false,
+  // @ts-expect-error a fixed list has no gaps
+  optional_items: true,
+  json_schema: {},
+};
+
+const outputTolerantOptionalItems: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "tolerant",
+  multiplicity: "single",
+  item_count: null,
+  optional: true,
+  // @ts-expect-error a single output has no items, absent or not
+  optional_items: true,
+  json_schema: {},
+};
+
 describe("input-form and contract shapes", () => {
+  it("optional_items is read without narrowing, and a contract that leaves it out reads as false", () => {
+    const { groups, notes } = gappyContract.inputs;
+    const slots = [groups, notes, contract.inputs.instructions, gappyContract.output];
+    expect(slots.map((slot) => slot.optional_items === true)).toEqual([true, false, false, true]);
+  });
+
   it("FIELD_KINDS is the page's closed vocabulary, in the page's order, without duplicates", () => {
     expect(FIELD_KINDS).toEqual([
       "text",
@@ -470,6 +579,7 @@ describe("input-form and contract shapes", () => {
       fixedList,
       objectWithEnum,
       forcedSingle,
+      gappyList,
       unknownKind,
       unknownMember,
       itemWithName,
@@ -500,6 +610,10 @@ describe("input-form and contract shapes", () => {
       outputFixedWithoutCount,
       outputFixedOptional,
       outputVariableTolerant,
+      inputOptionalItemsFalse,
+      inputSingleOptionalItems,
+      outputFixedOptionalItems,
+      outputTolerantOptionalItems,
     ];
     expect(contractSlots.map((slot) => slot.concept_ref)).toHaveLength(contractSlots.length);
   });

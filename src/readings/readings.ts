@@ -1,5 +1,5 @@
 /**
- * A method's default readings (MTHDS standard 13.0.0, "Default Readings"): what each site,
+ * A method's default readings (MTHDS standard 14.0.0, "Default Readings"): what each site,
  * pipe, method input and value reads as where the method's hints are silent, each reading with
  * its source, by the rules in `rules.ts`.
  */

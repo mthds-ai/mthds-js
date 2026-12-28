@@ -301,6 +301,27 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
     }
   });
 
+  it("a list says that its items may be absent on the descriptor and the contract alike", () => {
+    // Vacuous over a capture older than MTHDS standard 14.0.0, which holds no `Concept?[]`, and
+    // binding as soon as one does.
+    for (const [pipeRef, { inputs, output }] of Object.entries(PIPE_IO_CONTRACTS_FIXTURE)) {
+      const slots = [
+        ...INPUT_FORM_FIXTURE[pipeRef].fields.map((field) => ({
+          field: field as InputFormItem,
+          contract: inputs[field.name],
+        })),
+        { field: OUTPUT_FORM_FIXTURE[pipeRef].field as InputFormItem, contract: output },
+      ];
+      for (const { field, contract } of slots) {
+        const stated = field.kind === "list" ? field.optional_items : undefined;
+        expect(stated, pipeRef).toBe(contract.optional_items);
+        for (const node of walkNodes(field)) {
+          if (node !== field) expect("optional_items" in node, pipeRef).toBe(false);
+        }
+      }
+    }
+  });
+
   it("presence and gating are top-level facts — no nested node carries them", () => {
     for (const descriptor of Object.values(INPUT_FORM_FIXTURE)) {
       for (const field of descriptor.fields) {

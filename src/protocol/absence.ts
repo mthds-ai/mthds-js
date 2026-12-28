@@ -4,7 +4,8 @@
  *
  * Normative page: "CLI I/O Contract", "The Absence Document" (`mthds/docs/spec/cli-io-contract.md`).
  * A method's output is one when the declared output resolved as absent, but nothing here is specific
- * to a method's main output: any absent value is written this way.
+ * to a method's main output: any absent value is written this way, a **gap** included, the missing
+ * item of a list declared `X?[]`, whose document stands in the item's slot (`ListWithGaps`).
  *
  * A reader calls `isAbsenceDocument` on a decoded JSON value, then `isKnownAbsence` before reading
  * the members one kind alone carries, since a later version of the standard may add a kind. Whatever
@@ -21,10 +22,18 @@ import type { Problem } from "../problems/types.js";
  * How a value came to be absent: `declared_absent`, a pipe whose output may be absent gave nothing,
  * or a binding step's path reached nothing; `skipped`, the pipe or the binding step that gives the
  * value was skipped, since a value it needs was absent; `not_provided`, the caller left out an
- * optional input; `failed`, the pipe failed, and an output declared `??` tolerated the failure. The
+ * optional input, or an item of a list it sent for an input declared `X?[]`; `failed`, the pipe
+ * failed, and an output declared `??` tolerated the failure; `not_attempted`, a batch never started
+ * the item, since another one failed with a code that stops the batch (`isBatchStoppingCode`). The
  * list can grow, so a reader types a kind as a string and narrows it with `isKnownAbsence`.
  */
-export const ABSENCE_KINDS = ["declared_absent", "skipped", "not_provided", "failed"] as const;
+export const ABSENCE_KINDS = [
+  "declared_absent",
+  "skipped",
+  "not_provided",
+  "failed",
+  "not_attempted",
+] as const;
 export type AbsenceKind = (typeof ABSENCE_KINDS)[number];
 
 /**
@@ -51,7 +60,7 @@ export interface DeclaredAbsence extends AbsenceCommon {
   problem?: never;
 }
 
-/** The absence of an optional input the caller left out. */
+/** The absence of an optional input the caller left out, or of an item of a list it sent. */
 export interface NotProvidedAbsence extends AbsenceCommon {
   kind: "not_provided";
   upstream?: never;
@@ -80,8 +89,23 @@ export interface FailedAbsence extends AbsenceCommon {
   upstream?: never;
 }
 
+/**
+ * The absence of an item a batch never started, which only a gap in a list is. Its `reason` says what
+ * ran out, and the problem is that of the item that failed with it, in the same list.
+ */
+export interface NotAttemptedAbsence extends AbsenceCommon {
+  kind: "not_attempted";
+  upstream?: never;
+  problem?: never;
+}
+
 /** An absence of a kind this version of the standard defines, discriminated on `kind`. */
-export type KnownAbsence = DeclaredAbsence | SkippedAbsence | NotProvidedAbsence | FailedAbsence;
+export type KnownAbsence =
+  | DeclaredAbsence
+  | SkippedAbsence
+  | NotProvidedAbsence
+  | FailedAbsence
+  | NotAttemptedAbsence;
 
 /** The reader's catch-all: an absence of a kind a later version of the standard adds. */
 export interface UnknownAbsence extends AbsenceCommon {
@@ -94,6 +118,13 @@ export type Absence = KnownAbsence | UnknownAbsence;
 
 /** An absence written where the content of the absent value would stand. */
 export type AbsenceDocument = Absence & { _absent: true };
+
+/**
+ * The content of a list declared `X?[]`, `Item` being the content of an `X`: one entry per slot, a
+ * value or the gap that says why it is missing, so an entry's index is the item's position. Test
+ * every entry with `isAbsenceDocument` before reading it as a value.
+ */
+export type ListWithGaps<Item> = (Item | AbsenceDocument)[];
 
 /**
  * Whether a decoded JSON value is an absence document rather than a value: an object holding
@@ -123,6 +154,7 @@ export function isKnownAbsence(absence: Absence): absence is KnownAbsence {
   switch (absence.kind) {
     case "declared_absent":
     case "not_provided":
+    case "not_attempted":
       return true;
     case "skipped":
       return hasCommonMembers(absence.upstream);
@@ -131,4 +163,16 @@ export function isKnownAbsence(absence: Absence): absence is KnownAbsence {
     default:
       return false;
   }
+}
+
+/**
+ * The first absence of a chain: `absence` itself, or the one that following `upstream` from a
+ * `skipped` absence ends at. Its `reason` is the one to show a person, since it says why the value is
+ * really missing, and a gap is due to a failure exactly when its `kind` is `failed`. `mthds-python`
+ * gives it as the `origin` of its absence model.
+ */
+export function firstAbsence(absence: Absence): Absence {
+  let first = absence;
+  while (isKnownAbsence(first) && first.kind === "skipped") first = first.upstream;
+  return first;
 }

@@ -243,6 +243,12 @@ export interface RegistryEntry {
    * `isTolerableCode` answers for a code of any registry.
    */
   readonly tolerable: boolean;
+  /**
+   * Whether a batch starts no other item once one of its items failed with this code, since what
+   * the items draw on is spent. `true` only on a `tolerable` code. A registry document leaves it out
+   * of an entry it is `false` for; `isBatchStoppingCode` answers for a code of any registry.
+   */
+  readonly stops_batch: boolean;
   /** The template of the problem's `detail`. */
   readonly detail: string;
   /** The step for the domain's actor, and the step for any other reader. */

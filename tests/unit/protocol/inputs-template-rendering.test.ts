@@ -39,6 +39,17 @@ interface SignatureCase {
   expected: string;
 }
 
+/** A slot declared `legal.Clause?[]`, or `legal.Clause[]` without `optional_items`. */
+const CLAUSES_SLOT: InputFormTopLevelField = {
+  name: "clauses",
+  kind: "list",
+  concept_ref: "legal.Clause",
+  required: true,
+  presence: "plain",
+  gating: false,
+  item: { kind: "text", concept_ref: "legal.Clause", refines: ["native.Text"], required: true },
+};
+
 const SIGNATURES: SignatureCase[] = [
   {
     topic: "an unmarked single slot is its bare concept reference",
@@ -89,6 +100,11 @@ const SIGNATURES: SignatureCase[] = [
       item: { kind: "text", concept_ref: "input_semantics.Thing", required: true },
     },
     expected: "input_semantics.Thing[]",
+  },
+  {
+    topic: "a list whose items may be absent writes the marker of its items before the brackets",
+    field: { ...CLAUSES_SLOT, optional_items: true },
+    expected: "legal.Clause?[]",
   },
   {
     topic: "a fixed-count list states its count",
@@ -482,6 +498,24 @@ describe("a slot signature", () => {
       expect(formatSlotSignature(field)).toBe(expected);
     });
   }
+});
+
+describe("a slot whose items may be absent", () => {
+  const plain = { fields: [CLAUSES_SLOT] };
+  const gappy = { fields: [{ ...CLAUSES_SLOT, optional_items: true as const }] };
+
+  it("is signed in the compact TOML with the line mthds-python writes", () => {
+    const rendered = renderInputsTemplate(gappy, { explicit: false, format: "toml" });
+    expect(rendered.split("\n")).toContain("# concept: legal.Clause?[]");
+  });
+
+  it("takes the example of the same list without gaps", () => {
+    for (const explicit of [false, true]) {
+      expect(projectInputsTemplate(gappy, { explicit })).toEqual(
+        projectInputsTemplate(plain, { explicit }),
+      );
+    }
+  });
 });
 
 describe("whether a compact slot keeps its envelope", () => {

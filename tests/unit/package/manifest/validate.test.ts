@@ -84,7 +84,7 @@ pipes = ["extract_clause", "analyze_nda"]
     expect(contracts.pipes).toEqual(["extract_clause", "analyze_nda"]);
   });
 
-  // The complete example of the standard's manifest format, as `v13.0.0` publishes it
+  // The complete example of the standard's manifest format, as `v14.0.0` publishes it
   // (mthds/docs/spec/manifest-format.md, "Complete Manifest Example"), copied verbatim:
   // its `mthds_version` floor is the standard's own version, so it passes only once
   // MTHDS_STANDARD_VERSION has followed the cut.
@@ -98,7 +98,7 @@ version       = "0.3.0"
 description   = "Legal document analysis and contract review methods."
 authors       = ["ACME Legal Tech <legal@acme.com>"]
 license       = "MIT"
-mthds_version = ">=13.0.0"
+mthds_version = ">=14.0.0"
 main_pipe     = "analyze_nda"
 exclude       = ["drafts/"]
 categories    = ["legal", "compliance"]
@@ -117,7 +117,7 @@ pipes = ["compute_weighted_score"]
     const r = validateManifest(raw);
     expect(r.errors).toEqual([]);
     expect(r.valid).toBe(true);
-    expect(r.manifest!.package.mthds_version).toBe(">=13.0.0");
+    expect(r.manifest!.package.mthds_version).toBe(">=14.0.0");
     expect(r.manifest!.package.categories).toEqual(["legal", "compliance"]);
     expect(r.manifest!.package.result_line).toBe("{{ output.clauses | length }} clauses reviewed");
     expect(r.manifest!.package.examples).toEqual(["examples/mutual-nda.json"]);

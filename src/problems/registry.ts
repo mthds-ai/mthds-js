@@ -21,11 +21,12 @@ export function registryEntry(code: string): RegistryEntry | undefined {
 }
 
 /**
- * The entries of an extension registry by code, as `isTolerableCode` reads them: a generated
- * module's, or those of a registry document, which leaves `tolerable` out of an entry that is not.
+ * The entries of an extension registry by code, as `isTolerableCode` and `isBatchStoppingCode` read
+ * them: a generated module's, or those of a registry document, which leaves `tolerable` and
+ * `stops_batch` out of an entry they are `false` for.
  */
 export type ExtensionEntries = {
-  readonly [code: string]: { readonly tolerable?: boolean };
+  readonly [code: string]: { readonly tolerable?: boolean; readonly stops_batch?: boolean };
 };
 
 /**
@@ -42,6 +43,21 @@ export function isTolerableCode(code: string, extensionEntries: ExtensionEntries
     Object.prototype.hasOwnProperty.call(extensionEntries, code) &&
     extensionEntries[code]?.tolerable === true
   );
+}
+
+/**
+ * Whether a batch starts no other item once one of its items failed with `code`
+ * (mthds/docs/spec/error-registry.md, "Codes That Stop a Batch"). The registry that declares the
+ * code decides, as for `isTolerableCode`. Only a tolerable code can stop a batch, since any other
+ * failure fails the run, so an extension entry that says otherwise answers `false`.
+ */
+export function isBatchStoppingCode(
+  code: string,
+  extensionEntries: ExtensionEntries = {},
+): boolean {
+  if (!isTolerableCode(code, extensionEntries)) return false;
+  const entry = registryEntry(code) ?? extensionEntries[code];
+  return entry?.stops_batch === true;
 }
 
 /** A code's family: the code without its last segment, so `request.blobs_missing` is of `request`. */

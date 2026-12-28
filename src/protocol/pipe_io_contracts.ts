@@ -30,7 +30,8 @@
  * How many items a slot takes, or a pipe resolves to. Read together with
  * `item_count`: `"single"` for `Concept` — and for `Concept[1]`, because the
  * language says a count of one is a way of writing `Concept`; `"variable"` for
- * `Concept[]`; `"fixed"` for `Concept[N]` with N ≥ 2. Closed vocabulary.
+ * `Concept[]` and `Concept?[]`; `"fixed"` for `Concept[N]` with N ≥ 2. Closed
+ * vocabulary.
  */
 export type IOMultiplicity = "single" | "variable" | "fixed";
 
@@ -74,6 +75,10 @@ interface PipeInputContractCommon {
    * the slot, not the slot's envelope. A plural slot's schema is an array
    * wrapper, `{ type: "array", items: <the element schema> }`, and on the fixed
    * arm only it also carries `minItems` and `maxItems` equal to `item_count`.
+   * When the slot carries `optional_items`, `items` is
+   * `{ anyOf: [<the element schema>, <the schema of an absence document>] }`; a
+   * consumer never decides from the branch that matched, it tests the entry with
+   * `isAbsenceDocument` (`./absence.ts`).
    * Concept identity is read from `concept_ref`, never sniffed out of the
    * schema's shape or annotations.
    */
@@ -91,9 +96,14 @@ interface PipeInputContractCommon {
  *     descriptor makes the opposite choice and omits its `item_count` when it
  *     does not apply; the two artifacts differ deliberately, and each states
  *     its own rule;
- *   - markers may not be combined with multiplicity, so a plural slot
- *     (`"variable"` or `"fixed"`) always reports `presence: "plain"` — the
- *     three-valued marker only lives on the single arm.
+ *   - a list as a whole is never absent, so a plural slot (`"variable"` or
+ *     `"fixed"`) always reports `presence: "plain"` — the three-valued marker
+ *     only lives on the single arm;
+ *   - `optional_items` is `true` exactly on a slot authored `Concept?[]`, whose
+ *     list may hold gaps (MTHDS standard `14.0.0`), so only the variable arm
+ *     takes it. It is **left out** of every other slot, never written `false`,
+ *     and a contract without it, any written before `14.0.0` included, reads as
+ *     `false`: test `optional_items === true`.
  * The one pairing a type cannot state: a fixed count is always greater than
  * one (`Concept[1]` is a way of writing `Concept` and reports `"single"`).
  * That half stays a producer obligation.
@@ -103,16 +113,20 @@ export type PipeInputContract =
       presence: PresenceMarker;
       multiplicity: "single";
       item_count: null;
+      optional_items?: never;
     })
   | (PipeInputContractCommon & {
       presence: "plain";
       multiplicity: "variable";
       item_count: null;
+      /** The pipe reads the gaps of the list, and a caller may send some. */
+      optional_items?: true;
     })
   | (PipeInputContractCommon & {
       presence: "plain";
       multiplicity: "fixed";
       item_count: number;
+      optional_items?: never;
     });
 
 /**
@@ -164,9 +178,10 @@ interface PipeOutputContractCommon {
  * A union discriminated on `multiplicity`, the same pairing rules as the
  * input: `item_count` is non-`null` exactly on the fixed arm (and then always
  * greater than one — the half a type cannot state, left as a producer
- * obligation), and because a marker may not be combined with multiplicity, a
- * plural output always reports `presence: "plain"`. `presence` and `optional`
- * are paired the same way, so neither can contradict the other.
+ * obligation), and because a list as a whole is never absent, a plural output
+ * always reports `presence: "plain"`. `presence` and `optional` are paired the
+ * same way, so neither can contradict the other. `optional_items` follows the
+ * input's rule, on the variable arm alone.
  */
 export type PipeOutputContract =
   | (PipeOutputContractCommon & {
@@ -174,24 +189,32 @@ export type PipeOutputContract =
       multiplicity: "single";
       item_count: null;
       optional: false;
+      optional_items?: never;
     })
   | (PipeOutputContractCommon & {
       presence: Exclude<OutputPresenceMarker, "plain">;
       multiplicity: "single";
       item_count: null;
       optional: true;
+      optional_items?: never;
     })
   | (PipeOutputContractCommon & {
       presence: "plain";
       multiplicity: "variable";
       item_count: null;
       optional: false;
+      /**
+       * A successful run may give a list with gaps, `ListWithGaps` in `./absence.ts`: each missing
+       * item is an absence document in its slot.
+       */
+      optional_items?: true;
     })
   | (PipeOutputContractCommon & {
       presence: "plain";
       multiplicity: "fixed";
       item_count: number;
       optional: false;
+      optional_items?: never;
     });
 
 /**

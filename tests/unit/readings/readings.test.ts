@@ -1520,7 +1520,16 @@ prompt = "Write from @reviews and @photos"
     });
   });
 
-  it.each(["Clause?[3]", "Clause![]", "Clause??[]"])("reads no concept in %s", (ref) => {
+  it.each([
+    "Clause?[3]",
+    "Clause![]",
+    "Clause??[]",
+    "Clause?[]!",
+    "Clause?[]?",
+    "Clause[]?",
+    "Clause[]!",
+    "Clause[3]??",
+  ])("reads no concept in %s", (ref) => {
     expect(parseConceptRef(ref)).toBeNull();
   });
 });

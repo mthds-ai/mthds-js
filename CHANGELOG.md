@@ -15,6 +15,10 @@
 - **The core error registry follows the standard `14.0.0`**: every `RegistryEntry` states the boolean `stops_batch` (Breaking for code that builds one), and the values of the `site` of `method.optional_unhandled` are described for `X?[]` too.
 - **The default readings read `X?[]`**: `defaultReadings` and `mthds readings` read an input or an output declared `X?[]` as they read `X[]`, where they took it for a concept they could not read.
 
+### Fixed
+
+- **A presence marker after brackets is no longer read**: `defaultReadings` and `mthds readings` read `X[]?`, `X[]!` or `X[3]??` as the list without its marker, though the standard refuses such a declaration. They now take it for a concept they cannot read, as they do `X?[3]`, and an input declared so gets the `invalid-concept-ref` diagnostic.
+
 ## [v0.51.0] - 2026-12-28
 
 ### Added

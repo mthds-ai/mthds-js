@@ -8,7 +8,11 @@ import {
 } from "../../../src/protocol/input_form.js";
 import type { InputFormItem, InputFormTopLevelField } from "../../../src/protocol/input_form.js";
 import { fileClassTakesFormat } from "../../../src/protocol/file_formats.js";
-import type { IOMultiplicity, PresenceMarker } from "../../../src/protocol/pipe_io_contracts.js";
+import type {
+  IOMultiplicity,
+  OutputPresenceMarker,
+  PresenceMarker,
+} from "../../../src/protocol/pipe_io_contracts.js";
 import { INPUT_FORM_FIXTURE } from "../../fixtures/protocol/input_form.fixture.js";
 import { OUTPUT_FORM_FIXTURE } from "../../fixtures/protocol/output_form.fixture.js";
 import { PIPE_IO_CONTRACTS_FIXTURE } from "../../fixtures/protocol/pipe_io_contracts.fixture.js";
@@ -32,6 +36,7 @@ import { PIPE_IO_CONTRACTS_FIXTURE } from "../../fixtures/protocol/pipe_io_contr
  */
 
 const PRESENCE_MARKERS: readonly PresenceMarker[] = ["plain", "optional", "force"];
+const OUTPUT_PRESENCE_MARKERS: readonly OutputPresenceMarker[] = ["plain", "optional", "tolerant"];
 const IO_MULTIPLICITIES: readonly IOMultiplicity[] = ["single", "variable", "fixed"];
 
 function readFixture(name: string): unknown {
@@ -39,6 +44,9 @@ function readFixture(name: string): unknown {
     readFileSync(new URL(`../../fixtures/protocol/${name}`, import.meta.url), "utf-8"),
   );
 }
+
+/** The contracts as the engine captured them, whose outputs state `optional` and no `presence`. */
+type CapturedContracts = Record<string, { output: { optional: boolean } }>;
 
 /** Every node of a descriptor tree, top-level fields first, then depth-first. */
 function* walkNodes(node: InputFormItem): Generator<InputFormItem> {
@@ -89,8 +97,30 @@ describe("protocol parity fixtures — twins", () => {
     expect(OUTPUT_FORM_FIXTURE).toEqual(readFixture("output_form.json"));
   });
 
-  it("the pipe_io_contracts twin is its JSON, value for value", () => {
-    expect(PIPE_IO_CONTRACTS_FIXTURE).toEqual(readFixture("pipe_io_contracts.json"));
+  it("the pipe_io_contracts twin is its JSON, with the presence of each output derived", () => {
+    const captured = readFixture("pipe_io_contracts.json") as CapturedContracts;
+    const completed = Object.fromEntries(
+      Object.entries(captured).map(([pipeRef, contract]) => [
+        pipeRef,
+        {
+          ...contract,
+          output: {
+            ...contract.output,
+            presence: contract.output.optional ? "optional" : "plain",
+          },
+        },
+      ]),
+    );
+    expect(PIPE_IO_CONTRACTS_FIXTURE).toEqual(completed);
+  });
+
+  // Fails once a capture states `presence` (L-261227-760ae4): the derivation above, and the one in
+  // scripts/gen-protocol-fixture-twins.mjs, then go.
+  it("the capture does not state the presence of an output yet", () => {
+    const captured = readFixture("pipe_io_contracts.json") as CapturedContracts;
+    for (const [pipeRef, contract] of Object.entries(captured)) {
+      expect("presence" in contract.output, pipeRef).toBe(false);
+    }
   });
 });
 
@@ -116,8 +146,8 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
   });
 
   it("an output node states neither presence nor gating", () => {
-    // Both are facts of an INPUT slot: `!` may not appear on an output, `?` is
-    // what the contract's `optional` states, and nothing waits on a result. The
+    // Both are facts of an INPUT slot: `?` and `??` on an output are what the
+    // contract's `presence` states, and nothing waits on a result. The
     // node type leaves them optional so a slotless node can exist at all — not
     // so a producer may fill them in with something plausible.
     for (const descriptor of Object.values(OUTPUT_FORM_FIXTURE)) {
@@ -230,6 +260,7 @@ describe("protocol parity fixtures — the pages' cross-artifact rules", () => {
         expect(IO_MULTIPLICITIES).toContain(input.multiplicity);
       }
       expect(IO_MULTIPLICITIES).toContain(contract.output.multiplicity);
+      expect(OUTPUT_PRESENCE_MARKERS).toContain(contract.output.presence);
     }
   });
 

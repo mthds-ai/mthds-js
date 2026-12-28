@@ -143,6 +143,22 @@ describe("what the walk reads", () => {
     expect(tree.files.map((file) => file.path)).toEqual(["main.mthds"]);
   });
 
+  // macOS and Windows hold no name that is not UTF-8, so only Linux, as on CI, can run it.
+  it.skipIf(process.platform !== "linux")(
+    "matches a name that is not UTF-8 as its decoded text (skipped off Linux: no such names)",
+    async () => {
+      write("main.mthds", "x");
+      const name = Buffer.concat([Buffer.from("caf"), Buffer.from([0xe9]), Buffer.from(".md")]);
+      writeFileSync(Buffer.concat([Buffer.from(`${workspace}/`), name]), "x");
+      write(".gitignore", "*.md\n");
+      const tree = await listMethodTree(workspace);
+      expect(tree.files.map((file) => file.path)).toEqual(["main.mthds"]);
+      write(".gitignore", "caf?.md\n");
+      const err = await refusalOf(listMethodTree(workspace));
+      expect(err.code).toBe("invalid_tree_path");
+    },
+  );
+
   it("does not read a .gitignore that is a symbolic link", async () => {
     write("main.mthds", "x");
     write("debug.log", "x");

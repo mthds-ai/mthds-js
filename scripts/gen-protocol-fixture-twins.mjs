@@ -58,8 +58,25 @@ const TWINS = [
     exportName: "PIPE_IO_CONTRACTS_FIXTURE",
     typeName: "PipeIOContracts",
     typeModule: "../../../src/protocol/pipe_io_contracts.js",
+    complete: addOutputPresence,
   },
 ];
+
+/**
+ * Adds, to the twin alone, the `presence` MTHDS standard 13.0.0 requires of an output contract.
+ * The engine the capture came from does not write it yet (L-261227-760ae4), and the JSON stays the
+ * bytes it captured. It is derived from the captured `optional`: that engine has no `??`, so an
+ * optional output is one declared `?`. A capture that states `presence` makes this throw: delete
+ * this function, its use above and the test's twin of it (input-form-parity.test.ts).
+ */
+function addOutputPresence(contracts) {
+  for (const [pipeRef, { output }] of Object.entries(contracts)) {
+    if ("presence" in output) {
+      throw new Error(`the capture states the presence of ${pipeRef}'s output: stop deriving it`);
+    }
+    output.presence = output.optional ? "optional" : "plain";
+  }
+}
 
 /**
  * Each rule is judged per object property: `key` is the property being
@@ -127,6 +144,7 @@ for (const spec of TWINS) {
   const jsonPath = new URL(spec.json, FIXTURES_DIR);
   const twinPath = fileURLToPath(new URL(spec.twin, FIXTURES_DIR));
   const payload = JSON.parse(readFileSync(jsonPath, "utf-8"));
+  spec.complete?.(payload);
   const hits = new Map();
   const { text: literal } = printValue(payload, undefined, "", hits);
   const source = [

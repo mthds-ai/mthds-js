@@ -35,6 +35,7 @@ import {
   agentPackageList,
   agentPackageValidate,
 } from "../../../src/agent/commands/package.js";
+import { parseMethodsToml } from "../../../src/package/manifest/parser.js";
 import { MTHDS_STANDARD_VERSION } from "../../../src/package/manifest/schema.js";
 
 const mockedExistsSync = vi.mocked(existsSync);
@@ -59,7 +60,7 @@ description = "Useful tools."
 authors = ["Alice", "Bob"]
 license = "MIT"
 mthds_version = ">=1.0.0"
-main_pipe = "extract"
+main_pipe = "extract_clause"
 
 [exports.legal]
 pipes = ["extract_clause"]
@@ -183,7 +184,7 @@ describe("agentPackageInit", () => {
       displayName: "Acme Tools",
       authors: "Alice, Bob",
       license: "MIT",
-      mainPipe: "extract",
+      mainPipe: "extract_clause",
     });
 
     const manifest = capturedResult!.manifest as Record<string, unknown>;
@@ -191,7 +192,7 @@ describe("agentPackageInit", () => {
     expect(manifest.display_name).toBe("Acme Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.mthds_version).toBeDefined();
   });
 
@@ -386,10 +387,39 @@ describe("agentPackageInit", () => {
     expect(manifest.display_name).toBe("x".repeat(128));
   });
 
-  it("errors on invalid mainPipe with actionable hint", async () => {
-    await expect(agentPackageInit({ ...baseOpts, mainPipe: "Not-Valid" })).rejects.toThrow(
-      "agentError called",
-    );
+  it("lists a main pipe given with its domain under [exports]", async () => {
+    await agentPackageInit({ ...baseOpts, mainPipe: "legal.contracts.review_nda" });
+
+    expect(capturedResult!.manifest).toMatchObject({
+      main_pipe: "review_nda",
+      exports: { "legal.contracts": { pipes: ["review_nda"] } },
+    });
+  });
+
+  it("lists it under a domain named like a member every object has", async () => {
+    await agentPackageInit({ ...baseOpts, mainPipe: "constructor.review_nda" });
+
+    expect(parseMethodsToml(String(mockedWriteFileSync.mock.calls[0]![1])).exports).toEqual({
+      constructor: { pipes: ["review_nda"] },
+    });
+  });
+
+  it.each([
+    ["a reserved domain", "native.extract", "reserved_domain"],
+    ["a domain [exports] cannot spell", "legal.pipes.review_nda", "inexpressible_domain"],
+  ])("refuses a main pipe under %s", async (_topic, mainPipe, reason) => {
+    await expect(agentPackageInit({ ...baseOpts, mainPipe })).rejects.toThrow("agentError called");
+
+    expect(capturedError!.problem.params).toEqual({ argument: "--main-pipe", reason });
+  });
+
+  it.each([
+    ["an uppercase code", "Not-Valid"],
+    ["no code", "legal."],
+    ["an invalid domain", "Legal.review_nda"],
+    ["another package's domain", "acme->legal.review_nda"],
+  ])("errors on a mainPipe with %s", async (_topic, mainPipe) => {
+    await expect(agentPackageInit({ ...baseOpts, mainPipe })).rejects.toThrow("agentError called");
 
     expect(capturedError!.problem).toMatchObject({
       code: "client.argument_invalid",
@@ -497,7 +527,7 @@ describe("agentPackageList", () => {
     expect(manifest.display_name).toBe("My Awesome Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.mthds_version).toBe(">=1.0.0");
     expect(manifest.exports).toEqual({ legal: { pipes: ["extract_clause"] } });
   });
@@ -621,7 +651,7 @@ describe("agentPackageValidate", () => {
     expect(manifest.display_name).toBe("My Awesome Tools");
     expect(manifest.authors).toEqual(["Alice", "Bob"]);
     expect(manifest.license).toBe("MIT");
-    expect(manifest.main_pipe).toBe("extract");
+    expect(manifest.main_pipe).toBe("extract_clause");
     expect(manifest.exports).toEqual({ legal: { pipes: ["extract_clause"] } });
   });
 
@@ -805,6 +835,18 @@ pipes = ["review_nda"]
 
     expect(capturedError!.problem.code).toBe("method.package_invalid");
     expect(capturedError!.problem.params).toEqual({ reason: "result_line_without_main_pipe" });
+  });
+
+  it("validate refuses a main_pipe that no domain lists as an invalid manifest", async () => {
+    mockedReadFileSync.mockReturnValue(
+      MANIFEST_TOML.replace('pipes = ["review_nda"]', 'pipes = ["compare_nda"]'),
+    );
+
+    await expect(agentPackageValidate({})).rejects.toThrow("agentError called");
+
+    expect(capturedError!.problem.code).toBe("method.package_invalid");
+    expect(capturedError!.problem.params).toEqual({ reason: "manifest_invalid" });
+    expect(capturedError!.problem.message).toContain('"review_nda" is not listed');
   });
 
   it("validate refuses an example without main_pipe under the format's own reason", async () => {

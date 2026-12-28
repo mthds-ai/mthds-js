@@ -175,6 +175,23 @@ export function toUserMessage(err: unknown): string {
 
 `instanceof` fails across a Next.js Server Action boundary, which serializes the error. Return `err.problem`, a plain JSON document, and classify it by its `code` on the other side.
 
+## Which failures `??` tolerates
+
+A pipe whose output is declared `??` turns its own failure into an absence that carries the problem, and the run goes on, for the codes the registry calls tolerable (mthds `docs/spec/error-registry.md`, "Tolerable Codes"). A runtime asks from the code alone, never from its domain, its retry verdict or its status:
+
+```typescript
+import { isTolerableCode } from "mthds/errors";
+
+isTolerableCode("model.content_refused"); // true
+isTolerableCode("run.cancelled"); // false
+isTolerableCode(code, EXTENSION_ENTRIES); // a code of an extension registry too
+```
+
+- **The registry that declares the code decides.** This package vendors the core registry only, so the owner of an extension prefix passes its own entries, keyed by code, as the second argument. They are read for a code the core does not declare, and never change a core code's answer.
+- **A code that says nothing is not tolerable**, and neither is one no registry declares. A registry document leaves `tolerable` out of an entry that is not, while every entry of `CORE_REGISTRY` states it, `true` or `false`. `isTolerableCode` takes extension entries of either form.
+
+The absence it leads to is typed in `mthds/protocol`: see [architecture.md → "An absent value is an absence document"](./architecture.md#an-absent-value-is-an-absence-document).
+
 ## Items and suggested fixes
 
 A problem with several faults, a run route refusing an invalid method for one, lists them in `errors`, and an invalid verdict of `validate` or `pipe-io` lists its faults the same way. Each item carries its own `code`, its `detail`, its `params`, where it happened (`location`) and, when the runner can derive one deterministic correction, a `suggested_fix`:
@@ -223,7 +240,7 @@ The Codex hook (`mthds-agent codex hook`) runs `pipelex-agent validate bundle --
 
 ## The vendored registry
 
-The registry's JSON snapshot is vendored byte for byte at `scripts/registry/mthds-error-registry.json`, with where it came from in `scripts/registry/mthds-error-registry.source.json` (the mthds commit, the version and the snapshot's SHA-256). `scripts/gen-error-registry.mjs` generates `src/problems/registry.generated.ts` from it: the version, the base URL, the extension prefixes and families, a constant per code, the typed parameters of every code, and every entry's title, domain, retry verdict, status, templates and steps. It refuses a template holding a lone `{` or `}`, or naming a parameter its code does not declare, and `renderTemplate` throws on a lone brace too, and on a placeholder naming a parameter the occurrence does not give, since a template names only parameters every occurrence of its code gives. Never edit either by hand.
+The registry's JSON snapshot is vendored byte for byte at `scripts/registry/mthds-error-registry.json`, with where it came from in `scripts/registry/mthds-error-registry.source.json` (the mthds commit, the version and the snapshot's SHA-256). `scripts/gen-error-registry.mjs` generates `src/problems/registry.generated.ts` from it: the version, the base URL, the extension prefixes and families, a constant per code, the typed parameters of every code, and every entry's title, domain, retry verdict, status, templates, steps and `tolerable`. It refuses a template holding a lone `{` or `}`, or naming a parameter its code does not declare, and `renderTemplate` throws on a lone brace too, and on a placeholder naming a parameter the occurrence does not give, since a template names only parameters every occurrence of its code gives. Never edit either by hand.
 
 To move to another registry:
 

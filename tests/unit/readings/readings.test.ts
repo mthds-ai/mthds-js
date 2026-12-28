@@ -1432,3 +1432,35 @@ steps = [{ pipe = "nowhere", result = "out" }]
     );
   });
 });
+
+describe("an output's presence marker", () => {
+  const method = (marker: string) => `
+domain = "t"
+main_pipe = "main"
+[concept.Review]
+description = "A review"
+[concept.Review.structure]
+call = { description = "The call", hints = { part = "verdict" }, choices = ["go", "stop"] }
+[pipe.main]
+type = "PipeSequence"
+description = "Main"
+output = "Text"
+steps = [{ pipe = "judge", result = "review" }, { pipe = "write", result = "letter" }]
+[pipe.judge]
+type = "PipeLLM"
+description = "Judges"
+output = "Review${marker}"
+prompt = "Judge"
+[pipe.write]
+type = "PipeLLM"
+description = "Writes"
+output = "Text"
+prompt = "Write"
+`;
+
+  it.each(["?", "??"])("changes no reading when it is %s", (marker) => {
+    const plain = read(method(""));
+    expect(site(plain, "judge").stage.value).toBe("judgment");
+    expect(read(method(marker))).toEqual(plain);
+  });
+});

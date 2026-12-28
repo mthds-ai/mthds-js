@@ -332,6 +332,32 @@ pipes = ["some_pipe"]
 // ---------------------------------------------------------------------------
 // serializeManifestToToml
 // ---------------------------------------------------------------------------
+describe("a main_pipe is listed under [exports]", () => {
+  const withMainPipe = (exports: string) => `
+[package]
+address = "github.com/acme/tools"
+version = "1.0.0"
+description = "Useful tools."
+main_pipe = "review_nda"
+${exports}`;
+
+  it("reads one that a nested domain lists", () => {
+    const manifest = parseMethodsToml(
+      withMainPipe('[exports.legal.contracts]\npipes = ["review_nda"]\n'),
+    );
+    expect(manifest.mainPipe).toBe("review_nda");
+  });
+
+  it.each([
+    ["no exports at all", ""],
+    ["a domain listing other pipes", '[exports.legal]\npipes = ["compare_nda"]\n'],
+  ])("refuses one with %s", (_topic, exports) => {
+    expect(() => parseMethodsToml(withMainPipe(exports))).toThrow(
+      '"review_nda" is not listed in any domain under [exports]',
+    );
+  });
+});
+
 describe("serializeManifestToToml", () => {
   it("serializes minimal manifest", () => {
     const manifest = parseMethodsToml(MINIMAL_TOML);
@@ -349,6 +375,9 @@ version = "1.0.0"
 description = "Useful tools."
 name = "acme_tools"
 main_pipe = "classify_document"
+
+[exports.legal]
+pipes = ["classify_document"]
 `;
     const manifest = parseMethodsToml(raw);
     const output = serializeManifestToToml(manifest);

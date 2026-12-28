@@ -13,6 +13,7 @@ import {
   MethodsTomlSchema,
   DomainExportsSchema,
   presentationKeyFaults,
+  unlistedMainPipeFault,
   type ParsedManifest,
   type DomainExports,
 } from "./schema.js";
@@ -313,6 +314,12 @@ export function parseMethodsToml(content: string): ParsedManifest {
     }
   }
 
+  if (mainPipe !== undefined) {
+    const exportedPipes = new Set(Object.values(exports).flatMap((domain) => domain.pipes));
+    const fault = unlistedMainPipeFault(mainPipe, exportedPipes);
+    if (fault !== undefined) throw new ManifestValidationError(fault);
+  }
+
   return {
     address: pkg.address,
     version: pkg.version,
@@ -385,7 +392,7 @@ export function serializeManifestToToml(manifest: ParsedManifest): string {
       const segments = domainPath.split(".");
       let current: Record<string, unknown> = exportsRoot;
       for (const segment of segments) {
-        if (!(segment in current)) {
+        if (!Object.hasOwn(current, segment)) {
           current[segment] = {};
         }
         current = current[segment] as Record<string, unknown>;

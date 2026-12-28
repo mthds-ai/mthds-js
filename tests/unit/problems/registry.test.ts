@@ -24,6 +24,7 @@ import {
   PROBLEM_CODE_PATTERN,
   codeFamily,
   familyEntries,
+  isTolerableCode,
   typeUriOf,
 } from "../../../src/problems/registry.js";
 import { PROBLEM_DOMAINS, RETRY_VERDICTS, STEP_KINDS } from "../../../src/problems/vocabulary.js";
@@ -41,6 +42,7 @@ interface SnapshotEntry {
   retry: string;
   raised_as: string;
   status?: number;
+  tolerable?: boolean;
   detail: string;
   steps: Record<string, { kind: string; detail: string }>;
   params?: Record<string, { type: string; optional?: boolean; operator_only?: boolean }>;
@@ -157,6 +159,8 @@ describe("the vendored core error registry", () => {
         expect(moduleEntry.retry).toBe(entry.retry);
         expect(moduleEntry.detail).toBe(entry.detail);
         expect(moduleEntry.steps).toEqual(entry.steps);
+        expect(moduleEntry.tolerable).toBe(entry.tolerable ?? false);
+        expect(isTolerableCode(code)).toBe(entry.tolerable ?? false);
       });
     },
   );
@@ -177,5 +181,36 @@ describe("familyEntries", () => {
     const length = first.length;
     first.pop();
     expect(familyEntries("request")).toHaveLength(length);
+  });
+});
+
+describe("isTolerableCode", () => {
+  it("decides on the code, not on its domain", () => {
+    expect(CORE_REGISTRY["run.cancelled"].domain).toBe(
+      CORE_REGISTRY["model.content_refused"].domain,
+    );
+    expect(isTolerableCode("model.content_refused")).toBe(true);
+    expect(isTolerableCode("run.cancelled")).toBe(false);
+  });
+
+  it("reads an extension code from its own registry, one that does not say being not tolerable", () => {
+    const extension = {
+      "acme.billing.credit_exhausted": { tolerable: true },
+      "acme.config.invalid": { tolerable: false },
+      "acme.billing.unstated": {},
+    };
+    expect(isTolerableCode("acme.billing.credit_exhausted", extension)).toBe(true);
+    expect(isTolerableCode("acme.config.invalid", extension)).toBe(false);
+    expect(isTolerableCode("acme.billing.unstated", extension)).toBe(false);
+    expect(isTolerableCode("acme.billing.credit_exhausted")).toBe(false);
+  });
+
+  it("does not let an extension registry change a core code", () => {
+    expect(isTolerableCode("run.cancelled", { "run.cancelled": { tolerable: true } })).toBe(false);
+  });
+
+  it("tolerates no code that no registry declares, an object's own members included", () => {
+    expect(isTolerableCode("acme.billing.unheard_of", {})).toBe(false);
+    expect(isTolerableCode("constructor", {})).toBe(false);
   });
 });

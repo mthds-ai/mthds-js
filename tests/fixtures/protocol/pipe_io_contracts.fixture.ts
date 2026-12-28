@@ -405,6 +405,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_probe.probe_single": {
@@ -1039,6 +1040,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_probe.probe_native_inputs": {
@@ -1881,6 +1883,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_probe.probe_markers": {
@@ -2947,6 +2950,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_probe.probe_refined": {
@@ -3314,6 +3318,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_nesting": {
@@ -3811,6 +3816,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_fixed_batch": {
@@ -4208,6 +4214,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_open_natives": {
@@ -4412,6 +4419,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_dynamic_prompt": {
@@ -4560,6 +4568,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_verdict_natives": {
@@ -4800,6 +4809,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_stored_natives": {
@@ -5219,6 +5229,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_scaffold.scaffold_recording_natives": {
@@ -5621,6 +5632,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_structured": {
@@ -5744,6 +5756,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "input_semantics_output.Verdict",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_nested": {
@@ -5896,6 +5909,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "input_semantics_output.Dossier",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_plural": {
@@ -6020,6 +6034,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "ListContent[input_semantics_output__Finding]",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_fixed_plural": {
@@ -6146,6 +6161,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "ListContent[input_semantics_output__Finding]",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_optional": {
@@ -6269,6 +6285,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "input_semantics_output.Verdict",
         type: "object",
       },
+      presence: "optional",
     },
   },
   "input_semantics_output.output_native_text": {
@@ -6433,6 +6450,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Text",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_native_image": {
@@ -6642,6 +6660,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.Image",
         type: "object",
       },
+      presence: "plain",
     },
   },
   "input_semantics_output.output_native_yes_no": {
@@ -6761,6 +6780,7 @@ export const PIPE_IO_CONTRACTS_FIXTURE: PipeIOContracts = {
         title: "native.YesNo",
         type: "object",
       },
+      presence: "plain",
     },
   },
 };

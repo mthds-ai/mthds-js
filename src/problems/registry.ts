@@ -20,6 +20,30 @@ export function registryEntry(code: string): RegistryEntry | undefined {
   return isCoreErrorCode(code) ? CORE_REGISTRY[code] : undefined;
 }
 
+/**
+ * The entries of an extension registry by code, as `isTolerableCode` reads them: a generated
+ * module's, or those of a registry document, which leaves `tolerable` out of an entry that is not.
+ */
+export type ExtensionEntries = {
+  readonly [code: string]: { readonly tolerable?: boolean };
+};
+
+/**
+ * Whether the output marker `??` tolerates a failure with `code`
+ * (mthds/docs/spec/error-registry.md, "Tolerable Codes"). The registry that declares the code
+ * decides: the core's, or the one an extension prefix's owner publishes, whose entries a runtime
+ * passes as `extensionEntries`. A code that neither declares, or whose entry does not say, is not
+ * tolerable, so a new code never lets a run go on past a failure nobody considered.
+ */
+export function isTolerableCode(code: string, extensionEntries: ExtensionEntries = {}): boolean {
+  const core = registryEntry(code);
+  if (core !== undefined) return core.tolerable;
+  return (
+    Object.prototype.hasOwnProperty.call(extensionEntries, code) &&
+    extensionEntries[code]?.tolerable === true
+  );
+}
+
 /** A code's family: the code without its last segment, so `request.blobs_missing` is of `request`. */
 export function codeFamily(code: string): string {
   const last = code.lastIndexOf(".");

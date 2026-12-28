@@ -11,9 +11,10 @@ import {
   isValidAddress,
   isValidSemver,
   isValidMethodName,
+  isReservedDomainPath,
   MTHDS_STANDARD_VERSION,
 } from "../../package/manifest/schema.js";
-import { isPipeCodeValid } from "../../package/manifest/validation.js";
+import { isDomainCodeValid, isPipeCodeValid } from "../../package/manifest/validation.js";
 import { MANIFEST_FILENAME } from "../../package/discovery.js";
 import { ManifestParseError, ManifestValidationError } from "../../package/exceptions.js";
 import type { ParsedManifest } from "../../package/manifest/schema.js";
@@ -95,6 +96,7 @@ export interface AgentPackageInitOptions {
   license?: string;
   name?: string;
   displayName?: string;
+  /** The main pipe's code, or its ref `domain.code`, whose domain is then written under `[exports]`. */
   mainPipe?: string;
   force?: boolean;
 }
@@ -164,12 +166,43 @@ export async function agentPackageInit(options: AgentPackageInitOptions): Promis
     }
   }
 
-  if (options.mainPipe !== undefined && !isPipeCodeValid(options.mainPipe)) {
+  // The manifest's `main_pipe` is a bare code, and a domain of `[exports]` has to list it.
+  const lastDot = options.mainPipe?.lastIndexOf(".") ?? -1;
+  const mainPipe = options.mainPipe?.slice(lastDot + 1);
+  const mainPipeDomain = lastDot === -1 ? undefined : options.mainPipe?.slice(0, lastDot);
+
+  if (
+    mainPipe !== undefined &&
+    (!isPipeCodeValid(mainPipe) ||
+      (mainPipeDomain !== undefined &&
+        (mainPipeDomain.includes("->") || !isDomainCodeValid(mainPipeDomain))))
+  ) {
     agentError(
       agentProblem(
         "client.argument_invalid",
         { argument: "--main-pipe", reason: "invalid_pipe_code" },
-        `Invalid main_pipe '${options.mainPipe}'. Must be a valid snake_case pipe code. Provide a valid --main-pipe in snake_case (e.g. 'extract_data').`,
+        `Invalid main_pipe '${options.mainPipe}'. Must be a valid snake_case pipe code, or that code after its domain. Provide a valid --main-pipe in snake_case (e.g. 'extract_data' or 'invoices.extract_data').`,
+      ),
+    );
+  }
+
+  // Under a domain of `[exports]`, `pipes` is the list of its pipes, so no subdomain has that name.
+  if (mainPipeDomain?.split(".").slice(1).includes("pipes")) {
+    agentError(
+      agentProblem(
+        "client.argument_invalid",
+        { argument: "--main-pipe", reason: "inexpressible_domain" },
+        `The domain '${mainPipeDomain}' of --main-pipe cannot be listed under [exports], where 'pipes' under a domain is the list of its pipes. Rename the domain that defines the pipe.`,
+      ),
+    );
+  }
+
+  if (mainPipeDomain !== undefined && isReservedDomainPath(mainPipeDomain)) {
+    agentError(
+      agentProblem(
+        "client.argument_invalid",
+        { argument: "--main-pipe", reason: "reserved_domain" },
+        `The domain '${mainPipeDomain}' of --main-pipe is reserved. Provide the package's own domain that defines the pipe.`,
       ),
     );
   }
@@ -196,12 +229,15 @@ export async function agentPackageInit(options: AgentPackageInitOptions): Promis
     version: options.version,
     description: options.description.trim(),
     authors,
-    exports: {},
+    exports:
+      mainPipe !== undefined && mainPipeDomain !== undefined
+        ? { [mainPipeDomain]: { pipes: [mainPipe] } }
+        : {},
     mthdsVersion: `>=${MTHDS_STANDARD_VERSION}`,
     ...(options.name ? { name: options.name } : {}),
     ...(options.displayName ? { displayName: options.displayName.trim() } : {}),
     ...(options.license ? { license: options.license } : {}),
-    ...(options.mainPipe ? { mainPipe: options.mainPipe } : {}),
+    ...(mainPipe ? { mainPipe } : {}),
   };
 
   const tomlContent = serializeManifestToToml(manifest);

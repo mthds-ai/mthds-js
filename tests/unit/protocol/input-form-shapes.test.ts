@@ -170,6 +170,7 @@ const contract: PipeIOContract = {
   },
   output: {
     concept_ref: "legal.Summary",
+    presence: "plain",
     multiplicity: "single",
     item_count: null,
     optional: false,
@@ -278,13 +279,13 @@ const contractWithExtraMember: PipeIOContract = {
   inputs: {},
   output: {
     concept_ref: "x.Y",
+    presence: "plain",
     multiplicity: "single",
     item_count: null,
     optional: false,
     json_schema: {},
-    // @ts-expect-error closed shape: an output contract carries no presence —
-    // `!` may not appear on an output, and `?` is what `optional` states.
-    presence: "plain",
+    // @ts-expect-error closed shape: an unknown member is version drift
+    gating: true,
   },
 };
 
@@ -301,6 +302,7 @@ const contractWithFlattenedPresence: PipeIOContract = {
   },
   output: {
     concept_ref: "x.Y",
+    presence: "plain",
     multiplicity: "single",
     item_count: null,
     optional: false,
@@ -346,20 +348,102 @@ const inputFixedForced: PipeInputContract = {
   json_schema: {},
 };
 
+// The words of the other side: `??` never rides an input, `!` never an output.
+const inputTolerant: PipeInputContract = {
+  concept_ref: "x.Y",
+  // @ts-expect-error an input is never tolerant
+  presence: "tolerant",
+  multiplicity: "single",
+  item_count: null,
+  json_schema: {},
+};
+
+const outputForced: PipeOutputContract = {
+  concept_ref: "x.Y",
+  // @ts-expect-error an output is never forced
+  presence: "force",
+  multiplicity: "single",
+  item_count: null,
+  optional: false,
+  json_schema: {},
+};
+
+// `optional` is true exactly when `presence` is not plain.
+const outputOptional: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "optional",
+  multiplicity: "single",
+  item_count: null,
+  optional: true,
+  json_schema: {},
+};
+
+const outputTolerant: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "tolerant",
+  multiplicity: "single",
+  item_count: null,
+  optional: true,
+  json_schema: {},
+};
+
+// @ts-expect-error a plain output is never optional
+const outputPlainYetOptional: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "plain",
+  multiplicity: "single",
+  item_count: null,
+  optional: true,
+  json_schema: {},
+};
+
+// @ts-expect-error a tolerant output may be absent
+const outputTolerantYetNotOptional: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "tolerant",
+  multiplicity: "single",
+  item_count: null,
+  optional: false,
+  json_schema: {},
+};
+
+// @ts-expect-error an output states its presence
+const outputWithoutPresence: PipeOutputContract = {
+  concept_ref: "x.Y",
+  multiplicity: "single",
+  item_count: null,
+  optional: false,
+  json_schema: {},
+};
+
 // @ts-expect-error the fixed arm states its exact count, never null
 const outputFixedWithoutCount: PipeOutputContract = {
   concept_ref: "x.Y",
+  presence: "plain",
   multiplicity: "fixed",
   item_count: null,
   optional: false,
+  json_schema: {},
 };
 
-// @ts-expect-error a plural output is never optional — ? may not ride multiplicity
+// @ts-expect-error a plural output is plain — ? may not ride multiplicity
 const outputFixedOptional: PipeOutputContract = {
   concept_ref: "x.Y",
+  presence: "optional",
   multiplicity: "fixed",
   item_count: 2,
   optional: true,
+  json_schema: {},
+};
+
+// @ts-expect-error a plural output is plain — ?? may not ride multiplicity
+const outputVariableTolerant: PipeOutputContract = {
+  concept_ref: "x.Y",
+  presence: "tolerant",
+  multiplicity: "variable",
+  item_count: null,
+  optional: true,
+  json_schema: {},
 };
 
 describe("input-form and contract shapes", () => {
@@ -401,16 +485,22 @@ describe("input-form and contract shapes", () => {
     expect(Object.keys(contract.inputs)).toEqual(["clauses", "instructions"]);
     expect(contractWithExtraMember.output.optional).toBe(false);
     expect(contractWithFlattenedPresence.inputs.a.multiplicity).toBe("single");
-    const invalidContractSlots = [
+    const contractSlots = [
       inputFixedWithoutCount,
       inputSingleWithCount,
       inputVariableOptional,
       inputFixedForced,
+      inputTolerant,
+      outputForced,
+      outputOptional,
+      outputTolerant,
+      outputPlainYetOptional,
+      outputTolerantYetNotOptional,
+      outputWithoutPresence,
       outputFixedWithoutCount,
       outputFixedOptional,
+      outputVariableTolerant,
     ];
-    expect(invalidContractSlots.map((slot) => slot.concept_ref)).toHaveLength(
-      invalidContractSlots.length,
-    );
+    expect(contractSlots.map((slot) => slot.concept_ref)).toHaveLength(contractSlots.length);
   });
 });

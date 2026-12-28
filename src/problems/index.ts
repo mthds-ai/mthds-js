@@ -57,9 +57,11 @@ export {
   PROBLEM_CODE_PATTERN,
   codeFamily,
   isCoreErrorCode,
+  isTolerableCode,
   registryEntry,
   typeUriOf,
 } from "./registry.js";
+export type { ExtensionEntries } from "./registry.js";
 export {
   fixSafety,
   isApplicableFix,

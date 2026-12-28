@@ -50,7 +50,7 @@ export const RESERVED_DOMAINS: ReadonlySet<string> = new Set(["native", "mthds",
  * (`satisfiesMthdsStandardVersion` below) and what `mthds package init` writes as
  * the floor of a new package's constraint.
  */
-export const MTHDS_STANDARD_VERSION = "12.0.0";
+export const MTHDS_STANDARD_VERSION = "13.0.0";
 
 // ---------------------------------------------------------------------------
 // Standalone validation helpers (used outside the parser too)
@@ -194,6 +194,25 @@ export function presentationKeyFaults(pkg: {
     }
   }
   return faults;
+}
+
+/**
+ * Why a manifest's `main_pipe` breaks the rule that a domain under `[exports]` lists it, or
+ * `undefined` when one does (`mthds/docs/spec/manifest-format.md`, "Main Pipe"). The manifest gives
+ * a bare pipe code, so the listing is what says which domain's pipe it names; being the manifest's
+ * `main_pipe` exports nothing by itself, unlike a bundle's.
+ *
+ * `exportedPipes` holds the pipes every domain under `[exports]` lists.
+ */
+export function unlistedMainPipeFault(
+  mainPipe: string,
+  exportedPipes: ReadonlySet<string>,
+): string | undefined {
+  if (exportedPipes.has(mainPipe)) return undefined;
+  return (
+    `[package.main_pipe] "${mainPipe}" is not listed in any domain under [exports]. ` +
+    `List it in the pipes of the domain that defines it.`
+  );
 }
 
 /** Raw [package] section in METHODS.toml */

@@ -7,7 +7,8 @@
  * link, a `.gitignore` file or an invalid name inside it is never seen. It counts files and sums
  * their sizes from `lstat` as it goes, stopping at the first limit the caller set, before any file
  * is read. Names are read as bytes, sorted byte for byte, and normalized to NFC; the patterns of
- * `.gitignore` files and of `[package] exclude` match the UTF-8 bytes of those NFC names.
+ * `.gitignore` files and of `[package] exclude` match the UTF-8 bytes of those NFC names, or of the
+ * decoded name, replacement characters included, when a name on disk is not UTF-8.
  */
 
 import { lstat, readFile, readdir, realpath, stat } from "node:fs/promises";
@@ -24,12 +25,7 @@ import {
   type TreeRefusalCode,
 } from "./exceptions.js";
 import { readMember } from "./file-reading.js";
-import {
-  excludingSource,
-  parseExcludePatterns,
-  parseGitignore,
-  type PatternList,
-} from "./gitignore.js";
+import { PatternList } from "./gitignore.js";
 import {
   entryKindOf,
   GITIGNORE_NAME,
@@ -67,9 +63,7 @@ export interface ListMethodTreeOptions {
   readonly discover?: boolean;
 }
 
-const UTF8_BOM = Buffer.from([0xef, 0xbb, 0xbf]);
 const SEPARATOR = Buffer.from(sep);
-const SLASH = Buffer.from("/");
 const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 const lenientUtf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 
@@ -81,8 +75,6 @@ interface ListedEntry {
   /** The name as the file system holds it, decoded. */
   readonly rawName: string;
   readonly validUtf8: boolean;
-  /** The bytes patterns match: the NFC name's UTF-8, or the raw bytes when they are not UTF-8. */
-  readonly matchBytes: Buffer;
   readonly kind: EntryKind;
 }
 
@@ -93,8 +85,6 @@ interface WalkedDirectory {
   readonly path: string;
   /** Its path from the root as the file system spells it. */
   readonly rawPath: string;
-  /** The bytes patterns match for it, empty for the root. */
-  readonly matchPath: Buffer;
   /** Whether a name on its path is not UTF-8, which makes every file below no tree path. */
   readonly invalidName: boolean;
   readonly gitignoreLists: readonly PatternList[];
@@ -196,7 +186,6 @@ async function readEntries(absolute: Buffer, displayPath: string): Promise<Liste
         name,
         rawName,
         validUtf8,
-        matchBytes: validUtf8 ? Buffer.from(name, "utf8") : nameBytes,
         kind: entryKindOf(dirent),
       };
     })
@@ -261,19 +250,34 @@ async function readGitignore(
       { names: [path] },
     );
   }
-  // Read as UTF-8, a leading byte order mark skipped as git skips it.
-  const body = bytes.subarray(0, 3).equals(UTF8_BOM) ? bytes.subarray(3) : bytes;
-  let text: string;
-  try {
-    text = strictUtf8.decode(body);
-  } catch {
+  const patterns = PatternList.fromBytes(bytes, directory.path);
+  if (patterns === undefined) {
     throw new MethodTreeError(
       "gitignore_not_utf8",
       `The file '${path}' under ${root} is not UTF-8; a .gitignore file of a method tree is read as UTF-8, so re-save it in that encoding.`,
       { names: [path] },
     );
   }
-  return parseGitignore(text, directory.matchPath, "gitignore");
+  return patterns;
+}
+
+/**
+ * The rule under which the patterns exclude a path, or `null` when they keep it: the lists are read
+ * deepest `.gitignore` file first and the manifest's last, below every one of them, the first list
+ * holding a matching pattern decides, and a negative pattern keeps the path.
+ */
+function patternExclusion(
+  gitignoreLists: readonly PatternList[],
+  manifestPatterns: PatternList | null,
+  path: string,
+  isDirectory: boolean,
+): "gitignore" | "package_exclude" | null {
+  for (let index = gitignoreLists.length - 1; index >= 0; index -= 1) {
+    const matched = gitignoreLists[index]!.lastMatch(path, isDirectory);
+    if (matched !== undefined) return matched.negative ? null : "gitignore";
+  }
+  const matched = manifestPatterns?.lastMatch(path, isDirectory);
+  return matched === undefined || matched.negative ? null : "package_exclude";
 }
 
 async function walk(listing: Listing, directory: WalkedDirectory): Promise<void> {
@@ -302,10 +306,6 @@ async function walk(listing: Listing, directory: WalkedDirectory): Promise<void>
     const path = joinPath(directory.path, entry.name);
     const rawPath = joinPath(directory.rawPath, entry.rawName);
     const absolute = Buffer.concat([directory.absolute, SEPARATOR, entry.nameBytes]);
-    const matchPath =
-      directory.matchPath.length === 0
-        ? entry.matchBytes
-        : Buffer.concat([directory.matchPath, SLASH, entry.matchBytes]);
     const isDirectory = entry.kind === "directory";
 
     let rule: ExclusionRule | null = null;
@@ -322,11 +322,10 @@ async function walk(listing: Listing, directory: WalkedDirectory): Promise<void>
       // The patterns are decided first, so a directory they exclude is pruned without having to be
       // listed. A marker inside it still names the rule, which outranks the patterns, when the
       // directory can be listed; one that cannot be holds no marker the walk can see.
-      const patternRule = excludingSource(
+      const patternRule = patternExclusion(
         gitignoreLists,
         listing.manifestPatterns,
-        matchPath,
-        entry.matchBytes,
+        path,
         isDirectory,
       );
       if (isDirectory) {
@@ -367,7 +366,6 @@ async function walk(listing: Listing, directory: WalkedDirectory): Promise<void>
           absolute,
           path,
           rawPath,
-          matchPath,
           invalidName: directory.invalidName || !entry.validUtf8,
           gitignoreLists,
           entries: children!,
@@ -424,7 +422,7 @@ async function readManifestPatterns(root: string): Promise<PatternList | null> {
       { names: [MANIFEST_NAME] },
     );
   }
-  return parseExcludePatterns(exclude as string[]);
+  return PatternList.fromEntries(exclude as string[], "");
 }
 
 /** The exclusion recorded at or above `treePath`, the outermost first, since the walk prunes. */
@@ -596,7 +594,6 @@ export async function listMethodTree(
       absolute: rootAbsolute,
       path: "",
       rawPath: "",
-      matchPath: Buffer.alloc(0),
       invalidName: false,
       gitignoreLists: [],
       entries: rootEntries,

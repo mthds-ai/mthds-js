@@ -29,6 +29,8 @@
  *     It is an address, not a label.
  *   - **`presence`.** Stated on an input slot; the markers an output takes, `?`
  *     and `??`, are stated by the contract's `presence`, never on this node.
+ *     The `?` of `Concept?[]` speaks of the items and not of the output, and the
+ *     `list` node states it as `optional_items`.
  *   - **`gating`.** Whether the run waits for the slot. Meaningless for a
  *     result.
  *
@@ -52,6 +54,10 @@
  * input's descriptor is, and a producer performs that wrap from the contract's
  * `multiplicity`: the concept alone cannot state it. A consumer never sees the
  * wrap — it reads `kind: "list"` and never touches the contract for plurality.
+ * The `list` node of a `Concept?[]` output carries `optional_items: true` (MTHDS
+ * standard `14.0.0`): an entry of the result is then a value its `item`
+ * describes, or an absence document, whose reason a renderer shows in the
+ * entry's place.
  *
  * ## Contract facts inside an output (MTHDS standard `9.2.0`)
  *

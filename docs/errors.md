@@ -190,7 +190,19 @@ isTolerableCode(code, EXTENSION_ENTRIES); // a code of an extension registry too
 - **The registry that declares the code decides.** This package vendors the core registry only, so the owner of an extension prefix passes its own entries, keyed by code, as the second argument. They are read for a code the core does not declare, and never change a core code's answer.
 - **A code that says nothing is not tolerable**, and neither is one no registry declares. A registry document leaves `tolerable` out of an entry that is not, while every entry of `CORE_REGISTRY` states it, `true` or `false`. `isTolerableCode` takes extension entries of either form.
 
-The absence it leads to is typed in `mthds/protocol`: see [architecture.md → "An absent value is an absence document"](./architecture.md#an-absent-value-is-an-absence-document).
+A batch goes on past an item that failed with a tolerable code, unless the code says that what the items draw on is spent, such as a quota (mthds `docs/spec/error-registry.md`, "Codes That Stop a Batch"). It then starts no other item, and gives each one left a gap of the kind `not_attempted`. A runtime asks the same way, with the same extension entries:
+
+```typescript
+import { isBatchStoppingCode } from "mthds/errors";
+
+isBatchStoppingCode("provider.quota_exhausted"); // true
+isBatchStoppingCode("provider.rate_limited"); // false: it may end while the batch runs
+isBatchStoppingCode(code, EXTENSION_ENTRIES);
+```
+
+An entry's `stops_batch` follows the rules of `tolerable`: left out of a registry document's entry it is `false` for, stated by every entry of `CORE_REGISTRY`. Only a tolerable code can stop a batch, so `isBatchStoppingCode` answers `false` for an extension entry that states `stops_batch` and not `tolerable`.
+
+The absence a tolerated failure leads to is typed in `mthds/protocol`: see [architecture.md → "An absent value is an absence document"](./architecture.md#an-absent-value-is-an-absence-document).
 
 ## Items and suggested fixes
 
@@ -240,7 +252,7 @@ The Codex hook (`mthds-agent codex hook`) runs `pipelex-agent validate bundle --
 
 ## The vendored registry
 
-The registry's JSON snapshot is vendored byte for byte at `scripts/registry/mthds-error-registry.json`, with where it came from in `scripts/registry/mthds-error-registry.source.json` (the mthds commit, the version and the snapshot's SHA-256). `scripts/gen-error-registry.mjs` generates `src/problems/registry.generated.ts` from it: the version, the base URL, the extension prefixes and families, a constant per code, the typed parameters of every code, and every entry's title, domain, retry verdict, status, templates, steps and `tolerable`. It refuses a template holding a lone `{` or `}`, or naming a parameter its code does not declare, and `renderTemplate` throws on a lone brace too, and on a placeholder naming a parameter the occurrence does not give, since a template names only parameters every occurrence of its code gives. Never edit either by hand.
+The registry's JSON snapshot is vendored byte for byte at `scripts/registry/mthds-error-registry.json`, with where it came from in `scripts/registry/mthds-error-registry.source.json` (the mthds commit, the version and the snapshot's SHA-256). `scripts/gen-error-registry.mjs` generates `src/problems/registry.generated.ts` from it: the version, the base URL, the extension prefixes and families, a constant per code, the typed parameters of every code, and every entry's title, domain, retry verdict, status, templates, steps, `tolerable` and `stops_batch`. It refuses a `stops_batch` of `true` on a code that is not tolerable, and a template holding a lone `{` or `}`, or naming a parameter its code does not declare, and `renderTemplate` throws on a lone brace too, and on a placeholder naming a parameter the occurrence does not give, since a template names only parameters every occurrence of its code gives. Never edit either by hand.
 
 To move to another registry:
 

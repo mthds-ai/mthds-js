@@ -58,6 +58,10 @@
  *   - `item_count` is present exactly on a fixed `[N]` list and absent
  *     otherwise — the deliberate opposite of the contract, which always carries
  *     it and puts `null` off the fixed arm;
+ *   - `optional_items` is present, as `true`, exactly on the `list` node of a
+ *     slot or an output authored `Concept?[]`, a list whose items may be absent
+ *     (MTHDS standard `14.0.0`), and absent otherwise, never `false` — the rule
+ *     of the contract's own `optional_items`;
  *   - every object is a **closed shape**: a producer MUST NOT emit a member
  *     this version of the standard does not define, a consumer MAY reject one,
  *     and an unrecognized member is version drift. The validate *report* stays
@@ -414,6 +418,16 @@ export interface ListFieldNode extends InputFormNodeCommon {
    * a variable list and on every nested list field.
    */
   item_count?: number;
+  /**
+   * Present, as `true`, exactly on a slot or an output authored `Concept?[]`: an
+   * item may be absent, and an entry is then a value or an absence document
+   * (`ListWithGaps` in `./absence.ts`). Absent — never `false` — on any other
+   * list, so never beside `item_count` and never on a nested list field; a node
+   * without it reads as `false`. The slot itself is never absent, so its
+   * `presence` is `"plain"`, and an empty list satisfies it, so its `gating` is
+   * `false`.
+   */
+  optional_items?: true;
 }
 
 /** Not honestly describable as any other kind — the mandatory escape hatch. */

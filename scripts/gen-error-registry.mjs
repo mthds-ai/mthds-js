@@ -2,8 +2,8 @@
 // scripts/registry/mthds-error-registry.json (scripts/vendor-error-registry.mjs vendors it): the
 // registry's version, base URL, extension prefixes and families, a constant per core code, the
 // typed parameters of every code, and the entry of every code a reader or an emitter needs, its
-// title, domain, retry verdict, status, whether `??` tolerates it, templates, steps and parameter
-// types.
+// title, domain, retry verdict, status, whether `??` tolerates it, whether it stops a batch,
+// templates, steps and parameter types.
 //
 //   node scripts/gen-error-registry.mjs            writes the module
 //   node scripts/gen-error-registry.mjs --check    fails when the committed module differs
@@ -90,6 +90,14 @@ function moduleEntry(entry) {
   if (entry.tolerable !== undefined && typeof entry.tolerable !== "boolean") {
     throw new Error(`${entry.code}: tolerable is not a boolean: ${JSON.stringify(entry.tolerable)}`);
   }
+  if (entry.stops_batch !== undefined && typeof entry.stops_batch !== "boolean") {
+    throw new Error(
+      `${entry.code}: stops_batch is not a boolean: ${JSON.stringify(entry.stops_batch)}`,
+    );
+  }
+  if (entry.stops_batch === true && entry.tolerable !== true) {
+    throw new Error(`${entry.code}: stops_batch is true on a code that is not tolerable`);
+  }
   const kept = {
     code: entry.code,
     title: entry.title,
@@ -98,8 +106,9 @@ function moduleEntry(entry) {
     raised_as: entry.raised_as,
   };
   if (entry.status !== undefined) kept.status = entry.status;
-  // The registry leaves the member out of a code `??` does not tolerate; the module states it.
+  // The registry leaves each of the two out of a code it is false for; the module states both.
   kept.tolerable = entry.tolerable === true;
+  kept.stops_batch = entry.stops_batch === true;
   kept.detail = entry.detail;
   kept.steps = {
     actor: { kind: entry.steps.actor.kind, detail: entry.steps.actor.detail },

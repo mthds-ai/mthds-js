@@ -48,7 +48,7 @@ describe("mthds readings", () => {
     writeFileSync(join(workspace, "a.mthds"), PIPES);
     await printReadings(join(workspace, "a.mthds"), {});
     const readings = JSON.parse(written) as MethodReadings;
-    expect(readings.standardVersion).toBe("13.0.0");
+    expect(readings.standardVersion).toBe("14.0.0");
     expect(readings.mainPipe).toBe("t.a");
     expect(readings.sites["t.a"].stage).toEqual({
       value: "drafting",

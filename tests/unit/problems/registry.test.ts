@@ -24,6 +24,7 @@ import {
   PROBLEM_CODE_PATTERN,
   codeFamily,
   familyEntries,
+  isBatchStoppingCode,
   isTolerableCode,
   typeUriOf,
 } from "../../../src/problems/registry.js";
@@ -43,6 +44,7 @@ interface SnapshotEntry {
   raised_as: string;
   status?: number;
   tolerable?: boolean;
+  stops_batch?: boolean;
   detail: string;
   steps: Record<string, { kind: string; detail: string }>;
   params?: Record<string, { type: string; optional?: boolean; operator_only?: boolean }>;
@@ -161,6 +163,8 @@ describe("the vendored core error registry", () => {
         expect(moduleEntry.steps).toEqual(entry.steps);
         expect(moduleEntry.tolerable).toBe(entry.tolerable ?? false);
         expect(isTolerableCode(code)).toBe(entry.tolerable ?? false);
+        expect(moduleEntry.stops_batch).toBe(entry.stops_batch ?? false);
+        expect(isBatchStoppingCode(code)).toBe(entry.stops_batch ?? false);
       });
     },
   );
@@ -212,5 +216,40 @@ describe("isTolerableCode", () => {
   it("tolerates no code that no registry declares, an object's own members included", () => {
     expect(isTolerableCode("acme.billing.unheard_of", {})).toBe(false);
     expect(isTolerableCode("constructor", {})).toBe(false);
+  });
+});
+
+describe("isBatchStoppingCode", () => {
+  it("answers for a spent quota, and not for another failure of the same provider", () => {
+    expect(isBatchStoppingCode("account.quota_exhausted")).toBe(true);
+    expect(isBatchStoppingCode("provider.quota_exhausted")).toBe(true);
+    expect(isTolerableCode("provider.rate_limited")).toBe(true);
+    expect(isBatchStoppingCode("provider.rate_limited")).toBe(false);
+  });
+
+  it("reads an extension code from its own registry, one that does not say stopping no batch", () => {
+    const extension = {
+      "acme.billing.credit_exhausted": { tolerable: true, stops_batch: true },
+      "acme.storage.unavailable": { tolerable: true, stops_batch: false },
+      "acme.storage.slow": { tolerable: true },
+    };
+    expect(isBatchStoppingCode("acme.billing.credit_exhausted", extension)).toBe(true);
+    expect(isBatchStoppingCode("acme.storage.unavailable", extension)).toBe(false);
+    expect(isBatchStoppingCode("acme.storage.slow", extension)).toBe(false);
+    expect(isBatchStoppingCode("acme.billing.credit_exhausted")).toBe(false);
+  });
+
+  it("answers no for a code that is not tolerable, whose failure fails the run", () => {
+    const extension = {
+      "acme.config.invalid": { tolerable: false, stops_batch: true },
+      "acme.config.unstated": { stops_batch: true },
+    };
+    expect(isBatchStoppingCode("acme.config.invalid", extension)).toBe(false);
+    expect(isBatchStoppingCode("acme.config.unstated", extension)).toBe(false);
+  });
+
+  it("does not let an extension registry change a core code", () => {
+    const extension = { "provider.rate_limited": { tolerable: true, stops_batch: true } };
+    expect(isBatchStoppingCode("provider.rate_limited", extension)).toBe(false);
   });
 });

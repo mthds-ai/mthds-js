@@ -1,5 +1,5 @@
 /**
- * The shape of a method's default readings, as MTHDS standard 13.0.0 defines them: what each
+ * The shape of a method's default readings, as MTHDS standard 14.0.0 defines them: what each
  * step, input and value of a method reads as, each reading with its source.
  *
  * Readings are addressed two ways. A **site** is one place in the tree of pipes the main pipe

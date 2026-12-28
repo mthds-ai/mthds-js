@@ -1,11 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { ABSENCE_KINDS, isAbsenceDocument, isKnownAbsence } from "../../../src/protocol/absence.js";
+import {
+  ABSENCE_KINDS,
+  firstAbsence,
+  isAbsenceDocument,
+  isKnownAbsence,
+} from "../../../src/protocol/absence.js";
 import type {
   Absence,
   AbsenceDocument,
   AbsenceKind,
   AbsenceProblem,
   KnownAbsence,
+  ListWithGaps,
 } from "../../../src/protocol/absence.js";
 
 /**
@@ -57,6 +63,13 @@ const documents: Record<AbsenceKind, KnownAbsence & { _absent: true }> = {
     reason: "The caller left out the optional input 'guidance'.",
   },
   failed: { _absent: true, ...failed },
+  not_attempted: {
+    _absent: true,
+    variable_name: "readings",
+    kind: "not_attempted",
+    reason: "This item was not started, because the provider's quota ran out on an earlier item.",
+    producing_pipe: "read_group",
+  },
 };
 
 // @ts-expect-error a failed absence carries its problem
@@ -69,6 +82,20 @@ const notProvidedWithProblem: KnownAbsence = {
   kind: "not_provided",
   reason: "b",
   problem,
+};
+// @ts-expect-error an item never started carries no problem: the item that failed does
+const notAttemptedWithProblem: KnownAbsence = {
+  variable_name: "a",
+  kind: "not_attempted",
+  reason: "b",
+  problem,
+};
+// @ts-expect-error an item never started has no absence that caused it
+const notAttemptedWithUpstream: KnownAbsence = {
+  variable_name: "a",
+  kind: "not_attempted",
+  reason: "b",
+  upstream: failed,
 };
 const producedByNull: KnownAbsence = {
   variable_name: "a",
@@ -100,7 +127,7 @@ describe("isAbsenceDocument", () => {
 
   it("recognizes an absence of a kind it does not know", () => {
     expect(
-      isAbsenceDocument({ _absent: true, variable_name: "a", kind: "not_attempted", reason: "b" }),
+      isAbsenceDocument({ _absent: true, variable_name: "a", kind: "kind_of_later", reason: "b" }),
     ).toBe(true);
   });
 
@@ -133,7 +160,7 @@ describe("isKnownAbsence", () => {
   });
 
   it.each([
-    ["a kind a later standard adds", { kind: "not_attempted" }],
+    ["a kind a later standard adds", { kind: "kind_of_later" }],
     ["a failed absence with no problem", { kind: "failed" }],
     ["a skipped absence with no upstream", { kind: "skipped" }],
     ["a skipped absence whose upstream says nothing", { kind: "skipped", upstream: {} }],
@@ -148,10 +175,84 @@ describe("isKnownAbsence", () => {
       failedWithoutProblem,
       skippedWithoutUpstream,
       notProvidedWithProblem,
+      notAttemptedWithProblem,
+      notAttemptedWithUpstream,
       producedByNull,
       failedWithStatus,
       skippedByADocument,
     ];
     expect(cases.map((absence) => absence.reason)).toEqual(cases.map(() => "b"));
+  });
+});
+
+describe("a list with gaps", () => {
+  interface Reading {
+    readings: string[];
+  }
+
+  const list: ListWithGaps<Reading> = [
+    { readings: ["The meter reads 1204."] },
+    documents.failed,
+    { readings: [] },
+    documents.not_attempted,
+  ];
+
+  it("is walked by position, each entry narrowed to a value or a gap", () => {
+    const decoded = JSON.parse(JSON.stringify(list)) as ListWithGaps<Reading>;
+    const lines = decoded.map((entry, index) => {
+      if (isAbsenceDocument(entry)) return `${index}: missing, ${entry.reason}`;
+      const reading: Reading = entry;
+      return `${index}: ${reading.readings.length}`;
+    });
+    expect(lines).toEqual([
+      "0: 1",
+      `1: missing, ${problem.detail}`,
+      "2: 0",
+      "3: missing, This item was not started, because the provider's quota ran out on an earlier item.",
+    ]);
+  });
+
+  it("keeps a value whose concept declares the document's other names", () => {
+    const loose: ListWithGaps<Record<string, unknown>> = [{ kind: "failed" }, documents.failed];
+    expect(loose.filter((entry) => !isAbsenceDocument(entry))).toEqual([{ kind: "failed" }]);
+  });
+});
+
+describe("firstAbsence", () => {
+  it.each(ABSENCE_KINDS.filter((kind) => kind !== "skipped"))(
+    "is the absence itself for the kind %s",
+    (kind) => {
+      expect(firstAbsence(documents[kind])).toBe(documents[kind]);
+    },
+  );
+
+  it("follows a chain of skipped absences to the one that says why", () => {
+    const twice: Absence = {
+      variable_name: "letter",
+      kind: "skipped",
+      reason: "The input 'summary' is absent.",
+      upstream: {
+        variable_name: "summary",
+        kind: "skipped",
+        reason: "The input 'reading' is absent.",
+        upstream: failed,
+      },
+    };
+    expect(firstAbsence(twice)).toBe(failed);
+  });
+
+  it("follows `upstream` from a skipped absence only", () => {
+    const later: Absence = {
+      variable_name: "a",
+      kind: "kind_of_later",
+      reason: "b",
+      upstream: failed,
+    };
+    expect(firstAbsence(later)).toBe(later);
+  });
+
+  it("stops at a skipped absence whose upstream says nothing, whose reason is all there is", () => {
+    const broken: Absence = { variable_name: "a", kind: "skipped", reason: "b", upstream: {} };
+    expect(firstAbsence(broken)).toBe(broken);
   });
 });

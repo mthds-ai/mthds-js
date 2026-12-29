@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- **`mthds-agent` requires pipelex 0.89.0 or later**: the pipelex floor checked for the `pipelex` and `pipelex-agent` binaries moves from `>=0.73.0` to `>=0.89.0`, the first release whose `validate bundle <folder>` judges every bundle of a method's folder, where an older one refuses a folder of several bundles without a `bundle.mthds`. With an older pipelex, a command that `mthds-agent` hands to pipelex fails with the upgrade command to run, `uv tool install --upgrade "pipelex>=0.89.0"`, or upgrades it first under `--auto-install`.
+
 ## [v0.52.0] - 2026-12-28
 
 ### Added

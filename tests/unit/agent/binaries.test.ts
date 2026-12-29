@@ -1,3 +1,4 @@
+import semver from "semver";
 import { describe, it, expect } from "vitest";
 
 import {
@@ -49,6 +50,16 @@ describe("BINARY_RECOVERY registry", () => {
       const match = entry.version_extract.exec(fakeOutput);
       expect(match, `regex failed on "${fakeOutput}"`).not.toBeNull();
       expect(match![1]).toBe("1.23.456");
+    },
+  );
+
+  // pipelex 0.89.0 is the first release whose `validate bundle <folder>` judges every bundle of
+  // the folder: 0.88.0 refuses a folder of several bundles without a `bundle.mthds`.
+  it.each(["pipelex", "pipelex-agent"])(
+    "%s refuses a release that does not validate a method's folder whole",
+    (binary) => {
+      const { version_constraint } = BINARY_RECOVERY[binary];
+      expect(semver.satisfies("0.88.0", version_constraint)).toBe(false);
     },
   );
 

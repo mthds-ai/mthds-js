@@ -1,0 +1,83 @@
+name: Dependency canary
+
+# Early warning for a dependency release that breaks a fresh install. Pull request CI runs on the
+# committed package-lock.json, while an installed `mthds` gets the newest version of every
+# dependency its declared ranges allow. This workflow resolves those versions every day, runs the test
+# suite, then uses the package from its packed tarball. CONTRIBUTING.md says what to do when it is red.
+#
+# A scheduled run tests the default branch, `dev`. A pull request that changes this file runs it too,
+# since a workflow the default branch does not hold yet cannot be dispatched.
+
+on:
+  schedule:
+    - cron: "16 6 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/dependency-canary.yml
+
+# A scheduled run never waits for, or cancels, a run another event started.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+# No usage statistics from CI.
+env:
+  DO_NOT_TRACK: "1"
+
+jobs:
+  latest-within-ranges:
+    name: Latest deps within ranges
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install the newest versions within ranges
+        run: |
+          # npm 11: the npm 10 of Node 22 can crash when it resolves without a lockfile.
+          npm install -g npm@11
+          rm -rf node_modules package-lock.json
+          npm install
+          npm ls --depth=0
+
+      # Where to look first when a step fails. The install builds the package, so it can fail with the versions
+      # already resolved.
+      - name: List the versions that moved
+        if: ${{ !cancelled() }}
+        run: git diff --unified=0 package-lock.json | grep -E '^[-+] +"(resolved|version)"' || echo "Nothing moved."
+
+      - name: Type-check and build
+        run: |
+          npm run typecheck
+          npm run build
+
+      - name: Run tests
+        if: ${{ !cancelled() }}
+        run: npm test
+
+      # An empty project has no lockfile of ours, so npm resolves the dependencies as a user's install does.
+      - name: Use the packed tarball in an empty project
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir "$RUNNER_TEMP/dist" "$RUNNER_TEMP/fresh"
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/dist"
+          cd "$RUNNER_TEMP/fresh"
+          npm init --yes > /dev/null
+          npm install "$RUNNER_TEMP"/dist/*.tgz
+          npm ls --depth=1
+          node_modules/.bin/mthds --version
+          node_modules/.bin/mthds --help > /dev/null
+          node_modules/.bin/mthds-agent --version
+          node_modules/.bin/mthds-agent --help > /dev/null
+          node --input-type=module --eval 'await import("mthds")'

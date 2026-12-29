@@ -77,7 +77,7 @@ The pipelex runner hands each run to the `pipelex` CLI on this machine, and pipe
 
 A hosted run sends the method's `.mthds` files only, so a method whose pipes call custom Python (`funcs/*.py`) cannot run that way, and it reads only `PIPELEX_API_KEY`, never the API runner's `api-key`.
 
-Hosted runs, the `[run] execution` setting, `--hosted`/`--local` and `pipelex login` need pipelex 0.79.0 or later. `mthds` and `mthds-agent` accept an older pipelex and do not upgrade it to that version: upgrade it with `uv tool install --upgrade "pipelex>=0.79.0"`.
+Hosted runs, the `[run] execution` setting, `--hosted`/`--local` and `pipelex login` need pipelex 0.79.0 or later. `mthds` accepts an older pipelex and does not upgrade it: upgrade it with `uv tool install --upgrade "pipelex>=0.89.0"`. `mthds-agent` requires pipelex 0.89.0 or later, the first release that validates every bundle of a method's folder: with an older one, a command it hands to pipelex is refused with the upgrade command to run, or upgrades pipelex first under `--auto-install`.
 
 ---
 

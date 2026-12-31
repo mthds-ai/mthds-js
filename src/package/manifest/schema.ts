@@ -24,7 +24,7 @@ const SEMVER_RE =
 const _SINGLE_CONSTRAINT =
   "(?:" +
   "\\*" +
-  "|(?:(?:\\^|~|>=?|<=?|==|!=)?(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*|\\*))?(?:\\.(?:0|[1-9]\\d*|\\*))?)" +
+  "|(?:(?:\\^|~|>=?|<=?|==|!=)?(?:0|[1-9]\\d*)(?:\\.(?:0|[1-9]\\d*|\\*)(?:\\.(?:0|[1-9]\\d*|\\*))?)?)" +
   "(?:-(?:(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*)(?:\\.(?:0|[1-9]\\d*|\\d*[a-zA-Z-][0-9a-zA-Z-]*))*))?" +
   ")";
 
@@ -32,7 +32,8 @@ const VERSION_CONSTRAINT_RE = new RegExp(
   `^${_SINGLE_CONSTRAINT}(?:\\s*,\\s*${_SINGLE_CONSTRAINT})*$`,
 );
 
-const ADDRESS_RE = /^[a-zA-Z0-9._-]+\.[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
+// The host's first label ends at its first dot; the labels after it may hold more dots.
+const ADDRESS_RE = /^[a-zA-Z0-9._-][a-zA-Z0-9_-]*\.[a-zA-Z0-9._-]+\/[a-zA-Z0-9._/-]+$/;
 
 // ---------------------------------------------------------------------------
 // Constants

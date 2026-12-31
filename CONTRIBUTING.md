@@ -69,6 +69,16 @@ We are open to contributions in all areas of our core Pipelex library:
     - Respond to feedback if required
     - Once approved and CI passes, your contribution will be merged!
 
+## The dependency canary
+
+The committed `package-lock.json` hides a dependency release that breaks a fresh install: pull request CI runs on the locked versions, while an `npm install mthds` gets the newest ones our ranges allow. `dependency-canary.yml` resolves those every day, runs the whole suite, then uses the packed package in an empty project. It also runs on a pull request that changes the workflow itself, and is not a required check.
+
+When it is red, a fresh install may be broken today:
+
+1. **Find the package.** The step "List the versions that moved" prints each one. Compare it with the last green run, or upgrade one suspect at a time with `npm install <package>@<version>`. A test that also fails on the locked versions has nothing to do with a dependency.
+2. **Adapt the code** when the fix is small and works on both the locked and the newest version. **Otherwise cap the range** just below the release that breaks, and record what fails and what lifting the cap takes.
+3. **Release.** Published versions keep their ranges, so only a new release repairs a fresh install.
+
 ## License
 
 * **CLA** – The first time you open a PR, the CLA-assistant bot will guide you through signing the Contributor License Agreement. The process signature uses the [CLA assistant lite](https://github.com/marketplace/actions/cla-assistant-lite).

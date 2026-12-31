@@ -1,5 +1,11 @@
 # Changelog
 
+## [v0.52.2] - 2026-12-31
+
+### Fixed
+
+- **The manifest's `mthds_version` and `address` patterns follow the documented grammar**: in a constraint, a patch is read only after a minor, and an address's host is read label by label. The values a manifest may hold are unchanged.
+
 ## [v0.52.1] - 2026-12-29
 
 ### Changed
